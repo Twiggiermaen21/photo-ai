@@ -44,6 +44,11 @@ services:
       PHOTOAI_DATA_DIR: /data
       PHOTOAI_BROWSE_ROOTS: /mnt/zdjecia
       PHOTOAI_OUTPUT_DIR: /mnt/wyniki
+      # Tylko informacyjnie – pokazywane na stronie Ustawienia (sekcja „Tylko w pliku .env”).
+      PHOTOS_DIR: ${PHOTOS_DIR}
+      OUTPUT_DIR: ${OUTPUT_DIR}
+      APP_BIND: ${APP_BIND:-127.0.0.1}
+      APP_PORT: ${APP_PORT:-8000}
     volumes:
       # Katalog z archiwami ZIP – widoczny w zakładce 1 jako /mnt/zdjecia, tylko do odczytu.
       - ${PHOTOS_DIR:?Ustaw PHOTOS_DIR w .env}:/mnt/zdjecia:ro

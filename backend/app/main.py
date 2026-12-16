@@ -8,7 +8,8 @@ from typing import Optional
 from fastapi import Depends, FastAPI, Request
 from fastapi.staticfiles import StaticFiles
 
-from .api import archives, browse, duplicates, persons, photos, pipeline, review, stats
+from . import settings_registry
+from .api import archives, browse, duplicates, persons, photos, pipeline, review, settings as settings_api, stats
 from .api.deps import API_TOKEN_HEADER, require_token
 from .config import Settings, load_settings
 from .db import create_db_engine, create_session_factory, init_db
@@ -37,8 +38,15 @@ def create_app(settings: Optional[Settings] = None, **pipeline_overrides) -> Fas
         engine = create_db_engine(settings.database_url)
         init_db(engine)
         session_factory = create_session_factory(engine)
-        pipeline = Pipeline(settings, session_factory, **pipeline_overrides)
-        app.state.settings = settings
+        # Ustawienia zmienione w aplikacji (strona Ustawienia) mają pierwszeństwo przed .env.
+        with session_factory() as session:
+            overrides = settings_registry.load_overrides(session)
+        current = settings_registry.apply(settings, overrides)
+        if overrides:
+            log.info("Ustawienia z bazy (zmienione w aplikacji): %s", ", ".join(sorted(overrides)))
+        pipeline = Pipeline(current, session_factory, **pipeline_overrides)
+        app.state.base_settings = settings
+        app.state.settings = current
         app.state.session_factory = session_factory
         app.state.pipeline = pipeline
         await pipeline.start()
@@ -50,7 +58,7 @@ def create_app(settings: Optional[Settings] = None, **pipeline_overrides) -> Fas
 
     app = FastAPI(title="Photo AI – porządkowanie zdjęć", version="0.1.0", lifespan=lifespan)
     protected = [Depends(require_token)]
-    for module in (archives, browse, photos, duplicates, pipeline, review, persons, stats):
+    for module in (archives, browse, photos, duplicates, pipeline, review, persons, stats, settings_api):
         app.include_router(module.router, prefix="/api", dependencies=protected)
     app.include_router(stats.public_router, prefix="/api")
 

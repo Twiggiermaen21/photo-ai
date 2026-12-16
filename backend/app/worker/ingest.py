@@ -35,6 +35,7 @@ class IngestWorker(BackgroundStage):
     """Etap 1: archiwa po kolei, pliki w archiwum równolegle."""
 
     name = "ingest"
+    cancellable = False  # pracuje w wątkach na plikach – zatrzymuje się na checkpoint()
 
     def __init__(self, settings: Settings, session_factory: sessionmaker[Session], pipeline: "Pipeline"):
         super().__init__(settings, session_factory, pipeline)

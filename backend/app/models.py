@@ -196,3 +196,13 @@ class AppState(Base):
 
     key: Mapped[str] = mapped_column(String, primary_key=True)
     value: Mapped[str] = mapped_column(String)
+
+
+class SettingOverride(Base):
+    """Ustawienie zmienione w aplikacji (strona Ustawienia). Ma pierwszeństwo przed .env."""
+
+    __tablename__ = "settings"
+
+    key: Mapped[str] = mapped_column(String, primary_key=True)   # np. "triage.host"
+    value: Mapped[str] = mapped_column(Text)                     # JSON
+    updated_at: Mapped[datetime] = mapped_column(default=utcnow, onupdate=utcnow)

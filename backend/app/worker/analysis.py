@@ -50,6 +50,8 @@ class AnalysisWorker(BackgroundStage):
     ):
         super().__init__(settings, session_factory, pipeline)
         self.enabled = settings.analysis_enabled
+        self._owns_client = client is None  # cudzych klientów (testy) nie zamykamy – przeżyją restart etapu
+        self._owns_faces = face_engine is None
         self.client = client or VisionClient(settings.analysis, settings.ai_retries, settings.ai_retry_base_delay_s)
         self.faces: Optional[FaceDetector] = None
         if settings.faces_enabled:
@@ -65,8 +67,9 @@ class AnalysisWorker(BackgroundStage):
         self.last_cluster: Optional[ClusterResult] = None
 
     async def on_stop(self) -> None:
-        await self.client.close()
-        if self.faces is not None:
+        if self._owns_client:
+            await self.client.close()
+        if self.faces is not None and self._owns_faces:
             await self.faces.close()
 
     # --- baza (wątki) ----------------------------------------------------------

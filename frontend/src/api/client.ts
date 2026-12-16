@@ -11,6 +11,10 @@ import type {
   PipelineState,
   ReviewFilter,
   ReviewResult,
+  AITarget,
+  ConnectionResult,
+  SettingValue,
+  SettingsData,
   Stats,
 } from "./types";
 
@@ -21,6 +25,8 @@ export class ApiError extends Error {
   constructor(
     public status: number,
     message: string,
+    /** Treść `detail` z odpowiedzi – np. błędy poszczególnych pól ustawień. */
+    public detail: unknown = null,
   ) {
     super(message);
   }
@@ -52,6 +58,7 @@ function errorMessage(body: unknown, fallback: string): string {
   if (body && typeof body === "object" && "detail" in body) {
     const detail = (body as { detail: unknown }).detail;
     if (typeof detail === "string") return detail;
+    if (detail && typeof detail === "object" && "message" in detail) return String((detail as { message: unknown }).message);
     if (Array.isArray(detail)) return detail.map((d) => d?.msg ?? String(d)).join("; ");
   }
   return fallback;
@@ -70,7 +77,8 @@ async function send(path: string, init: RequestInit = {}, withToken = token): Pr
   if (response.status === 401 && withToken === token) auth.clear();
   if (!response.ok) {
     const body = await response.json().catch(() => null);
-    throw new ApiError(response.status, errorMessage(body, `Serwer odpowiedział kodem ${response.status}`));
+    const detail = body && typeof body === "object" && "detail" in body ? (body as { detail: unknown }).detail : null;
+    throw new ApiError(response.status, errorMessage(body, `Serwer odpowiedział kodem ${response.status}`), detail);
   }
   return response;
 }
@@ -126,5 +134,10 @@ export const api = {
   persons: () => json<Person[]>("/api/persons"),
   renamePerson: (id: number, name: string) =>
     json<Person>(`/api/persons/${id}`, { method: "PATCH", body: JSON.stringify({ name }) }),
+  settings: () => json<SettingsData>("/api/settings"),
+  saveSettings: (changes: Record<string, SettingValue>, reset: string[]) =>
+    json<SettingsData>("/api/settings", { method: "PUT", body: JSON.stringify({ changes, reset }) }),
+  testConnection: (p: { target: AITarget; host: string; port: number; model?: string; api_key?: string }) =>
+    json<ConnectionResult>("/api/settings/test", { method: "POST", body: JSON.stringify(p) }),
   thumbnail: async (id: number, size: number) => (await send(`/api/photos/${id}/thumbnail?size=${size}`)).blob(),
 };

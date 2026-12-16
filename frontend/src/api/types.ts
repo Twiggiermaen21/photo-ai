@@ -175,3 +175,46 @@ export interface BrowseResult {
   zips: ImportCandidate[];
   helper_dir: string | null;
 }
+
+// --- Ustawienia ---------------------------------------------------------------
+
+export type SettingKind = "text" | "host" | "int" | "float" | "bool" | "path" | "paths" | "secret" | "model";
+export type SettingValue = string | number | boolean | string[] | null;
+export type SettingSource = "app" | "env" | "default";
+
+export interface SettingField {
+  key: string;
+  label: string;
+  group: string;
+  kind: SettingKind;
+  help: string;
+  min: number | null;
+  max: number | null;
+  unit: string | null;
+  nullable: boolean;
+  env: string;
+  value: SettingValue;
+  secret_set: boolean | null;
+  source: SettingSource;
+  fallback: SettingValue;
+  fallback_source: Exclude<SettingSource, "app">;
+  default: SettingValue;
+  restarts: StageName[];
+}
+
+export interface SettingsData {
+  groups: { id: string; label: string; help: string }[];
+  fields: SettingField[];
+  env_only: { env: string; label: string; help: string; value: string }[];
+  changed?: string[];
+  restarted?: StageName[];
+}
+
+export type AITarget = "triage" | "analysis" | "faces";
+
+export interface ConnectionResult {
+  ok: boolean;
+  message: string;
+  models?: string[];
+  providers?: string[];
+}

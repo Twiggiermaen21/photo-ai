@@ -10,14 +10,16 @@ import { Cleanup } from "./views/Cleanup";
 import { Extract } from "./views/Extract";
 import { Login } from "./views/Login";
 import { Organize } from "./views/Organize";
+import { Settings } from "./views/Settings";
 
-const TABS = ["rozpakowanie", "odsiew", "porzadkowanie"] as const;
+const TABS = ["rozpakowanie", "odsiew", "porzadkowanie", "ustawienia"] as const;
 type Tab = (typeof TABS)[number];
 
-const TAB_INFO: Record<Tab, { n: number; title: string; sub: string }> = {
+const TAB_INFO: Record<Tab, { n?: number; title: string; sub: string }> = {
   rozpakowanie: { n: 1, title: "Rozpakowanie", sub: "wybór ZIP-ów i kolejka" },
   odsiew: { n: 2, title: "Odsiew śmieci", sub: "zrzuty, kartki, powtórzenia" },
   porzadkowanie: { n: 3, title: "Porządkowanie", sub: "miejsca, twarze, daty, foldery" },
+  ustawienia: { title: "Ustawienia", sub: "serwery AI, foldery, progi" },
 };
 
 function tabBadge(tab: Tab, stats: Stats | null, pipeline: PipelineState | null): { text: string; alert?: boolean } | null {
@@ -27,6 +29,7 @@ function tabBadge(tab: Tab, stats: Stats | null, pipeline: PipelineState | null)
     if (pipeline?.ingest_progress) return { text: "pracuję" };
     return q ? { text: `${num(q)} w kolejce` } : null;
   }
+  if (tab === "ustawienia") return null;
   if (tab === "odsiew") {
     const waiting = stats ? stats.photos_by_status.TRASH_CANDIDATE + stats.photos_by_status.DUPLICATE + stats.unreadable : 0;
     return waiting ? { text: `${num(waiting)} do decyzji`, alert: true } : null;
@@ -104,10 +107,14 @@ function Workspace({ onLogout }: { onLogout: () => void }) {
                   }}
                   aria-current={active ? "page" : undefined}
                   className={`group flex shrink-0 items-start gap-2 rounded-t-md border px-3 pt-2.5 pb-3 transition-colors sm:gap-3 sm:px-4 ${
+                    info.n === undefined ? "ml-auto" : ""
+                  } ${
                     active ? "border-line border-b-table bg-table" : "border-transparent text-ink-soft hover:bg-table/60 hover:text-ink"
                   }`}
                 >
-                  <span className={`text-2xl leading-none font-bold tabular-nums font-stretch-[80%] ${active ? "text-marker" : ""}`}>{info.n}</span>
+                  {info.n !== undefined && (
+                    <span className={`text-2xl leading-none font-bold tabular-nums font-stretch-[80%] ${active ? "text-marker" : ""}`}>{info.n}</span>
+                  )}
                   <span className="flex flex-col">
                     <span className={`font-bold font-stretch-[106%] ${active ? "text-ink" : ""}`}>{info.title}</span>
                     <span className="hidden text-xs sm:block">{info.sub}</span>
@@ -138,6 +145,7 @@ function Workspace({ onLogout }: { onLogout: () => void }) {
         )}
         {tab === "odsiew" && <Cleanup {...viewProps} />}
         {tab === "porzadkowanie" && <Organize {...viewProps} />}
+        {tab === "ustawienia" && <Settings onSaved={refresh} />}
       </main>
 
       {photoId !== null && <PhotoDrawer photoId={photoId} archives={archiveMap} onNavigate={setPhotoId} onClose={() => setPhotoId(null)} />}

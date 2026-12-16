@@ -2,13 +2,25 @@
 
 Aplikacja do uporządkowania dużego archiwum zdjęć (np. eksportów z Google Photos albo kopii telefonów spakowanych do ZIP-ów). Wszystko działa w Twojej sieci, bez chmury. Program jest lekki i może stać np. na serwerze NAS. Ciężkie modele AI działają na innej maszynie z GPU: modele językowo-wizyjne w LM Studio albo llama-server, a rozpoznawanie twarzy w dołączonym serwerze [face-server/](face-server/) (insightface).
 
-Interfejs ma trzy zakładki, ułożone w kolejności pracy:
+Interfejs ma trzy zakładki, ułożone w kolejności pracy, oraz stronę **Ustawienia**:
 
 1. **Rozpakowanie.** Przeglądasz katalog na serwerze, zaznaczasz archiwa ZIP i dodajesz je do kolejki. Archiwa są rozpakowywane po kolei do folderu wyników z `.env`. Przy rozpakowaniu liczę SHA-256 i pHash, odczytuję EXIF, a identyczne i niemal identyczne zdjęcia odkładam do `Powtorzenia/`.
 2. **Odsiew śmieci.** Szybki model VLM ocenia każde zdjęcie. Zrzuty czatów, zdjęcia kartek, paragonów i pustych stron oraz memy trafiają do `Kosz/`. W poczekalni przeglądasz je razem z powtórzeniami. Pomyłki przywracasz przyciskiem **Zachowaj**, a resztę usuwasz na dobre po potwierdzeniu.
 3. **Porządkowanie.** Dla czystych zdjęć odczytuję datę z EXIF i miejsce z GPS (offline, GeoNames), a gdy zdjęcie nie ma GPS, dokładny model nazywa scenerię. Twarze wykrywa serwer twarzy na maszynie z GPU, a program grupuje je w osoby (DBSCAN). Przycisk **Utwórz foldery** układa zdjęcia w `Posortowane/Rok/Miesiąc/Miejsce_lub_sceneria/` oraz `Posortowane/Osoby/Osoba_N/`.
 
 Oryginalne pliki ZIP nigdy nie są zmieniane.
+
+## Ustawienia w aplikacji
+
+Wszystko, co da się ustawić w `.env` (adresy i modele serwerów AI, folder wyników, katalogi z ZIP-ami, progi duplikatów i twarzy, ponawianie), można też zmienić na stronie **Ustawienia**. Zmiany zapisują się w bazie (tabela `settings`) i mają pierwszeństwo przed `.env`:
+
+**zmienione w aplikacji → `.env` / zmienne środowiska → wartość domyślna**
+
+- Przy każdym polu widać, skąd pochodzi wartość. **Przywróć** usuwa zmianę z bazy i wraca do wartości z `.env` albo domyślnej.
+- Zmiana działa od razu, bez restartu programu. Zmiana serwera AI uruchamia ponownie tylko etap, którego dotyczy. Przerwane w tym czasie zdjęcia wracają do kolejki. Rozpakowanie nie jest przerywane, nowe wartości obowiązują od następnego archiwum.
+- **Sprawdź połączenie** sprawdza adres wpisany w formularzu jeszcze przed zapisaniem. Dla LM Studio i llama-server pokazuje listę modeli na serwerze, a dla serwera twarzy informuje, czy działa na GPU i czy token jest poprawny.
+- Klucze i tokeny nie są odsyłane do przeglądarki. Pole pokazuje tylko, czy są ustawione.
+- Adres bazy, katalog danych, token API i katalogi montowane w Dockerze zmienia się tylko w `.env`, bo bez nich program nie wystartuje. Strona pokazuje je tylko do odczytu.
 
 ## Folder wyników
 
@@ -94,7 +106,7 @@ API serwera: `GET /health` (bez tokenu) oraz `POST /v1/faces` z obrazem JPEG/PNG
 
 ## Modele VLM
 
-Oba modele to dowolne modele wizyjne udostępniane przez API zgodne z OpenAI (`/v1/chat/completions`), np. Qwen2.5-VL w LM Studio. Adresy ustawia się w `.env` (`PHOTOAI_TRIAGE_*`, `PHOTOAI_ANALYSIS_*`) albo na górze [backend/app/config.py](backend/app/config.py).
+Oba modele to dowolne modele wizyjne udostępniane przez API zgodne z OpenAI (`/v1/chat/completions`), np. Qwen2.5-VL w LM Studio. Adresy ustawia się na stronie **Ustawienia**, w `.env` (`PHOTOAI_TRIAGE_*`, `PHOTOAI_ANALYSIS_*`) albo na górze [backend/app/config.py](backend/app/config.py).
 
 | Zmienna | Rola | Domyślnie |
 |---|---|---|
@@ -197,9 +209,13 @@ Duplikaty wykrywa SHA-256 (kopie 1:1) oraz odległość Hamminga pHash ≤ `PHOT
 | GET | `/api/duplicate-groups` | grupy duplikatów |
 | GET / PATCH | `/api/persons`, `/api/persons/{id}` | osoby i zmiana nazwy |
 | GET | `/api/stats` | liczniki |
+| GET / PUT | `/api/settings` | ustawienia ze źródłem wartości; zapis `{"changes": {...}, "reset": [...]}` |
+| POST | `/api/settings/test` | sprawdź serwer AI (`target`: `triage`, `analysis`, `faces`) |
 | GET | `/api/health` | healthcheck (bez tokenu) |
 
 ## Pozostała konfiguracja
+
+Poza pierwszymi dwiema i ostatnią wszystkie te wartości można też zmienić na stronie **Ustawienia**.
 
 | Zmienna | Domyślnie |
 |---|---|
@@ -224,12 +240,13 @@ Schemat bazy: brakujące kolumny są dodawane automatycznie przy starcie. Przy z
 photo-ai/
 ├── backend/app/
 │   ├── config.py        ustawienia, adresy modeli AI, wczytywanie .env
-│   ├── models.py        tabele: archives, photos, persons, faces, app_state
+│   ├── settings_registry.py  ustawienia zmieniane w aplikacji: opisy, walidacja, zapis w bazie
+│   ├── models.py        tabele: archives, photos, persons, faces, app_state, settings
 │   ├── api/             endpointy REST
 │   ├── services/        rozpakowanie, hashe/EXIF, duplikaty, VLM, twarze, układ folderów
 │   └── worker/          etapy w tle: ingest → triage → analysis
 ├── face-server/         serwer twarzy (insightface) dla maszyny z GPU
-├── frontend/src/        React + Vite + Tailwind: App.tsx, views/{Extract,Cleanup,Organize}.tsx
+├── frontend/src/        React + Vite + Tailwind: App.tsx, views/{Extract,Cleanup,Organize,Settings}.tsx
 ├── Dockerfile
 └── docker-compose.yml
 ```

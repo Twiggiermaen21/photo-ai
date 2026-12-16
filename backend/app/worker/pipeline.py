@@ -34,11 +34,37 @@ class Pipeline:
         self.settings = settings
         self.session_factory = session_factory
         self._paused = False
-        self.ingest = IngestWorker(settings, session_factory, self)
-        self.triage = TriageWorker(settings, session_factory, self, client=triage_client)
-        self.analysis = AnalysisWorker(
-            settings, session_factory, self, client=analysis_client, face_engine=face_engine
+        self._overrides = {"triage_client": triage_client, "analysis_client": analysis_client, "face_engine": face_engine}
+        self._reconfigure_lock = asyncio.Lock()
+        self.ingest: IngestWorker = self._build("ingest", settings)
+        self.triage: TriageWorker = self._build("triage", settings)
+        self.analysis: AnalysisWorker = self._build("analysis", settings)
+
+    def _build(self, name: str, settings: Settings):
+        o = self._overrides
+        if name == "ingest":
+            return IngestWorker(settings, self.session_factory, self)
+        if name == "triage":
+            return TriageWorker(settings, self.session_factory, self, client=o["triage_client"])
+        return AnalysisWorker(
+            settings, self.session_factory, self, client=o["analysis_client"], face_engine=o["face_engine"]
         )
+
+    async def reconfigure(self, settings: Settings, stages: set[str]) -> None:
+        """Nowe ustawienia: restart tylko etapów, których dotyczą. Stan pracy jest w bazie,
+        więc przerwany krok po prostu wykona się jeszcze raz."""
+        async with self._reconfigure_lock:
+            self.settings = settings
+            for name in ("ingest", "triage", "analysis"):
+                stage = self.stages[name]
+                if name not in stages:
+                    stage.settings = settings  # bez restartu – etap czyta ustawienia na bieżąco
+                    continue
+                await stage.stop(grace_s=5.0)
+                new = self._build(name, settings)
+                setattr(self, name, new)
+                await new.start()
+                log.info("Etap %s uruchomiony ponownie z nowymi ustawieniami", name)
 
     @property
     def stages(self) -> dict[str, BackgroundStage]:

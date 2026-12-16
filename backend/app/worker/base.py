@@ -57,11 +57,25 @@ class BackgroundStage:
         if self.enabled:
             self._task = asyncio.create_task(self._run(), name=f"stage-{self.name}")
 
-    async def stop(self) -> None:
+    # Czy wolno przerwać czekanie na bieżący krok (np. żądanie do AI) przy restarcie etapu.
+    # Etap rozpakowania pracuje w wątkach na plikach – musi dojść do checkpoint().
+    cancellable = True
+
+    async def stop(self, grace_s: Optional[float] = None) -> None:
+        """Zatrzymuje etap. grace_s: po tylu sekundach przerwij czekanie na bieżące żądanie
+        (gdy etap na to pozwala) – zmiana ustawień nie czeka 3 minut na odpowiedź AI."""
         self._stop.set()
         self.notify()
         if self._task:
-            await self._task
+            if grace_s is not None and self.cancellable:
+                done, _ = await asyncio.wait({self._task}, timeout=grace_s)
+                if not done:
+                    self._task.cancel()
+            try:
+                await self._task
+            except asyncio.CancelledError:
+                log.info("Etap %s: przerwano bieżące żądanie (restart etapu)", self.name)
+        self.current = None
         await self.on_stop()
 
     def notify(self) -> None:

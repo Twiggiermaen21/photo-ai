@@ -24,6 +24,7 @@ class FakeVLMState:
     fail_next: int = 0                  # ile kolejnych żądań ma dostać HTTP 503
     requests: list[dict] = field(default_factory=list)
     image_sizes: list[tuple[str, tuple[int, int]]] = field(default_factory=list)  # (model, rozmiar)
+    models: list[str] = field(default_factory=lambda: ["qwen2.5-vl-3b-instruct", "qwen2.5-vl-7b-instruct"])
 
 
 def _classify(img: Image.Image) -> str | None:
@@ -35,6 +36,10 @@ def _classify(img: Image.Image) -> str | None:
 
 def create_fake_app(state: FakeVLMState) -> FastAPI:
     app = FastAPI()
+
+    @app.get("/v1/models")
+    async def models():
+        return {"object": "list", "data": [{"id": m, "object": "model"} for m in state.models]}
 
     @app.post("/v1/chat/completions")
     async def completions(request: Request):

@@ -39,10 +39,12 @@ class TriageWorker(BackgroundStage):
     ):
         super().__init__(settings, session_factory, pipeline)
         self.enabled = settings.triage_enabled
+        self._owns_client = client is None  # cudzego klienta (testy) nie zamykamy – przeżyje restart etapu
         self.client = client or VisionClient(settings.triage, settings.ai_retries, settings.ai_retry_base_delay_s)
 
     async def on_stop(self) -> None:
-        await self.client.close()
+        if self._owns_client:
+            await self.client.close()
 
     # --- baza (wątki) ----------------------------------------------------------
     def _next_batch(self) -> list[tuple[int, str, str]]:
