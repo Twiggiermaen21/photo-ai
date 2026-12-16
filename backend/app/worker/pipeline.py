@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from ..config import Settings
 from ..models import AppState
-from ..services.faces import FaceEngine
+from ..services.faces import FaceDetector
 from ..services.vlm import VisionClient
 from .analysis import AnalysisWorker
 from .base import BackgroundStage
@@ -29,7 +29,7 @@ class Pipeline:
         *,
         triage_client: Optional[VisionClient] = None,
         analysis_client: Optional[VisionClient] = None,
-        face_engine: Optional[FaceEngine] = None,
+        face_engine: Optional[FaceDetector] = None,
     ):
         self.settings = settings
         self.session_factory = session_factory

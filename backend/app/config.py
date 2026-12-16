@@ -33,6 +33,9 @@ ANALYSIS_PORT = 1234
 ANALYSIS_MODEL = "qwen2.5-vl-7b-instruct"
 
 AI_API_KEY = "lm-studio"              # LM Studio / llama-server zwykle ignorują klucz
+
+FACES_HOST = "192.168.1.50"           # Etap 3: serwer twarzy (katalog face-server/, insightface na GPU)
+FACES_PORT = 8100
 # =============================================================================
 
 # Baza PostgreSQL. Lokalnie: kontener z docker-compose (port 5433, żeby nie kolidować
@@ -80,7 +83,11 @@ class Settings:
         default_factory=lambda: AIEndpoint(ANALYSIS_HOST, ANALYSIS_PORT, ANALYSIS_MODEL, max_side=1024, concurrency=1)
     )
     faces_enabled: bool = True
-    face_model: str = "buffalo_l"
+    # Serwer twarzy na innej maszynie (face-server/). api_key = FACE_SERVER_TOKEN tego serwera.
+    # max_side: dłuższy bok wysyłanego obrazu; model = tylko informacyjnie (decyduje serwer).
+    faces: AIEndpoint = field(
+        default_factory=lambda: AIEndpoint(FACES_HOST, FACES_PORT, "buffalo_l", api_key="", timeout_s=60.0, max_side=1600, concurrency=2)
+    )
     face_min_score: float = 0.6       # pewność detekcji twarzy
     face_min_size_px: int = 40        # pomijamy maleńkie twarze w tle
     face_cluster_eps: float = 0.5     # DBSCAN, odległość kosinusowa embeddingów ArcFace
@@ -142,13 +149,8 @@ class Settings:
         """Podglądy JPEG (adresowane SHA-256, można bezpiecznie usuwać)."""
         return self.workspace_dir / "thumbnails"
 
-    @property
-    def models_dir(self) -> Path:
-        """Modele insightface (buffalo_l pobierany przy pierwszym użyciu)."""
-        return self.data_dir / "models"
-
     def ensure_dirs(self) -> None:
-        for d in (self.data_dir, self.thumbnails_dir, self.models_dir):
+        for d in (self.data_dir, self.thumbnails_dir):
             d.mkdir(parents=True, exist_ok=True)
 
 
@@ -219,7 +221,16 @@ def load_settings() -> Settings:
         analysis_enabled=_env("ANALYSIS_ENABLED", defaults.analysis_enabled),
         analysis=_endpoint("ANALYSIS", defaults.analysis),
         faces_enabled=_env("FACES_ENABLED", defaults.faces_enabled),
-        face_model=_env("FACE_MODEL", defaults.face_model),
+        faces=AIEndpoint(
+            host=_env("FACES_HOST", defaults.faces.host),
+            port=_env("FACES_PORT", defaults.faces.port),
+            model=_env("FACES_MODEL", defaults.faces.model),
+            api_key=os.environ.get("PHOTOAI_FACES_TOKEN", ""),
+            scheme=_env("FACES_SCHEME", defaults.faces.scheme),
+            timeout_s=_env("FACES_TIMEOUT", defaults.faces.timeout_s),
+            max_side=_env("FACES_MAX_SIDE", defaults.faces.max_side),
+            concurrency=_env("FACES_CONCURRENCY", defaults.faces.concurrency),
+        ),
         face_min_score=_env("FACE_MIN_SCORE", defaults.face_min_score),
         face_min_size_px=_env("FACE_MIN_SIZE_PX", defaults.face_min_size_px),
         face_cluster_eps=_env("FACE_CLUSTER_EPS", defaults.face_cluster_eps),

@@ -106,6 +106,7 @@ def pipeline_status(
             enabled=faces is not None,
             available=faces is not None and faces.available,
             reason=faces.unavailable_reason if faces is not None else "Wyłączone (PHOTOAI_FACES_ENABLED)",
+            url=getattr(faces, "url", None),
         ),
         output_dirs=sorted(
             {d for (d,) in session.execute(select(Archive.output_dir).where(Archive.output_dir.is_not(None)))}

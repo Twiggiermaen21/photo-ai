@@ -9,6 +9,8 @@ import { useInView, usePolling } from "../lib/hooks";
 
 const PAGE = 96;
 
+const host = (url: string) => url.replace(/^https?:\/\//, "").replace(/\/v1$/, "");
+
 function FaceThumb({ id }: { id: number }) {
   const { ref, inView } = useInView<HTMLSpanElement>();
   const url = useThumb(id, 320, inView);
@@ -175,7 +177,7 @@ export function Organize({ stats, pipeline, openPhoto, refresh }: Props) {
             <Button variant="primary" disabled={!!working || !analyzed} onClick={organize}>
               {working === "organize" ? "Tworzę foldery…" : `Utwórz foldery (${count(analyzed, "zdjęcie", "zdjęcia", "zdjęć")})`}
             </Button>
-            <Button disabled={!!working || !pipeline?.faces.available} onClick={recluster}>
+            <Button disabled={!!working || !pipeline?.faces.enabled} onClick={recluster}>
               {working === "recluster" ? "Grupuję…" : "Pogrupuj twarze od nowa"}
             </Button>
           </div>
@@ -199,7 +201,11 @@ export function Organize({ stats, pipeline, openPhoto, refresh }: Props) {
           progress={analysis?.queue ? { value: analyzed, max: analyzed + analysis.queue } : null}
           details={
             pipeline
-              ? `Model ${pipeline.analysis_ai.model}. Twarze: ${pipeline.faces.available ? `${count(stats?.faces ?? 0, "twarz", "twarze", "twarzy")}, ${count(stats?.persons ?? 0, "osoba", "osoby", "osób")}` : pipeline.faces.reason ?? "wyłączone"}.`
+              ? `Sceneria: ${pipeline.analysis_ai.model} na ${host(pipeline.analysis_ai.base_url)}. Twarze: ${
+                  !pipeline.faces.enabled
+                    ? "wyłączone w .env"
+                    : `serwer ${host(pipeline.faces.url ?? "")}, ${count(stats?.faces ?? 0, "twarz", "twarze", "twarzy")}, ${count(stats?.persons ?? 0, "osoba", "osoby", "osób")}`
+                }.`
               : null
           }
         />
@@ -229,8 +235,10 @@ export function Organize({ stats, pipeline, openPhoto, refresh }: Props) {
           </ul>
         ) : (
           <p className="text-sm text-ink-soft">
-            {pipeline && !pipeline.faces.available
-              ? `Rozpoznawanie twarzy jest niedostępne: ${pipeline.faces.reason ?? "wyłączone w .env"}.`
+            {pipeline && !pipeline.faces.enabled
+              ? "Rozpoznawanie twarzy jest wyłączone (PHOTOAI_FACES_ENABLED w .env)."
+              : pipeline && !pipeline.faces.available
+              ? `Serwer twarzy ${host(pipeline.faces.url ?? "")} jest niedostępny: ${pipeline.faces.reason ?? ""}. Analiza poczeka, aż wróci.`
               : "Osoby pojawią się, gdy ta sama twarz zostanie znaleziona na co najmniej dwóch zdjęciach."}
           </p>
         )}

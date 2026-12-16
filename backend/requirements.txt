@@ -9,9 +9,9 @@ ImageHash>=4.3
 pillow-heif>=0.18          # HEIC/HEIF z iPhone'a
 # --- Etap 2/3: modele VLM w LAN (API zgodne z OpenAI) ---
 openai>=1.40
-# --- Etap 3: twarze, osoby, lokalizacja ---
+httpx>=0.27                # klient serwera twarzy
+# --- Etap 3: osoby, lokalizacja ---
+# Rozpoznawanie twarzy (insightface) działa na osobnej maszynie: katalog face-server/.
 numpy>=1.26
-scikit-learn>=1.4          # DBSCAN
-insightface>=0.7.3         # buffalo_l; model pobierany do <data>/models przy pierwszym użyciu
-onnxruntime>=1.17          # na GPU: onnxruntime-gpu zamiast tego pakietu
+scikit-learn>=1.4          # DBSCAN – grupowanie twarzy w osoby
 reverse_geocoder>=1.5      # miejscowość z GPS, offline (GeoNames)

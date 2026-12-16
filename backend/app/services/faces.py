@@ -1,25 +1,32 @@
-"""Etap 3: wykrywanie twarzy (insightface/buffalo_l) i grupowanie osób (DBSCAN)."""
+"""Etap 3: twarze z serwera na innej maszynie (face-server/, insightface) i grupowanie osób (DBSCAN).
+
+Ciężki model działa na maszynie z GPU w LAN. Tutaj zostaje tylko lekka część:
+wysłanie zmniejszonego zdjęcia, odbiór ramek + embeddingów i grupowanie w osoby.
+"""
 from __future__ import annotations
 
+import asyncio
+import base64
+import binascii
 import logging
-import threading
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Protocol
 
+import httpx
 import numpy as np
-from PIL import Image, ImageOps
 from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
+from ..config import AIEndpoint
 from ..models import Face, Person
-from . import imaging  # noqa: F401  – rejestruje obsługę HEIC
+from .vlm import AIUnavailable, jpeg_bytes
 
 log = logging.getLogger(__name__)
 
 EMBEDDING_DIM = 512
-DETECTION_MAX_SIDE = 1600  # większe zdjęcia zmniejszamy – szybciej, a twarze nadal wykrywalne
+SERVER_API_VERSION = 1
 
 
 @dataclass(frozen=True)
@@ -32,71 +39,132 @@ class DetectedFace:
     embedding: np.ndarray  # float32[512], L2-znormalizowany
 
 
-class FaceEngine:
-    """Leniwie ładowany insightface. Brak biblioteki/modelu wyłącza twarze, nie cały etap."""
+class FaceImageError(Exception):
+    """Tego jednego zdjęcia nie da się przeanalizować (serwer go nie odczytał, plik uszkodzony)."""
 
-    def __init__(self, model_name: str, models_root: Path, min_score: float, min_size_px: int):
-        self.model_name = model_name
-        self.models_root = models_root
+
+class FaceDetector(Protocol):
+    """Interfejs używany przez etap analizy (w testach podmieniany)."""
+
+    available: bool
+    unavailable_reason: Optional[str]
+
+    async def detect(self, path: Path) -> list[DetectedFace]: ...
+
+    async def close(self) -> None: ...
+
+
+# Statusy, przy których warto ponowić: serwer przeciążony, restartuje się albo ładuje model.
+_RETRY_STATUS = {429, 502, 503, 504}
+
+
+class FaceClient:
+    """Klient serwera twarzy. Ponawia błędy sieci; gdy serwer nie odpowiada – AIUnavailable
+    (etap robi przerwę, zdjęcie czeka w kolejce, nic nie jest zapisywane bez twarzy)."""
+
+    def __init__(self, endpoint: AIEndpoint, retries: int, base_delay_s: float, min_score: float, min_size_px: int):
+        self.endpoint = endpoint
+        self.url = f"{endpoint.scheme}://{endpoint.host}:{endpoint.port}"
+        self.retries = max(1, retries)
+        self.base_delay_s = base_delay_s
         self.min_score = min_score
         self.min_size_px = min_size_px
-        self._app = None
-        self._lock = threading.Lock()  # sesje ONNX używamy z jednego wątku naraz
+        headers = {"Authorization": f"Bearer {endpoint.api_key}"} if endpoint.api_key else {}
+        self._http = httpx.AsyncClient(base_url=self.url, timeout=endpoint.timeout_s, headers=headers)
+        self._semaphore = asyncio.Semaphore(max(1, endpoint.concurrency))
         self.unavailable_reason: Optional[str] = None
+        self.server_model: Optional[str] = None
 
     @property
     def available(self) -> bool:
         return self.unavailable_reason is None
 
-    def _load(self):
-        if self._app is None and self.unavailable_reason is None:
-            try:
-                from insightface.app import FaceAnalysis
+    async def close(self) -> None:
+        await self._http.aclose()
 
-                log.info("Ładuję model twarzy %s (pierwsze uruchomienie pobiera ~300 MB)", self.model_name)
-                app = FaceAnalysis(
-                    name=self.model_name,
-                    root=str(self.models_root),
-                    allowed_modules=["detection", "recognition"],
-                )
-                app.prepare(ctx_id=0, det_size=(640, 640))
-                self._app = app
-            except Exception as exc:
-                self.unavailable_reason = f"{type(exc).__name__}: {exc}"[:300]
-                log.warning("Rozpoznawanie twarzy wyłączone: %s", self.unavailable_reason)
-        return self._app
+    def _offline(self, reason: str) -> AIUnavailable:
+        self.unavailable_reason = reason[:300]
+        return AIUnavailable(reason)
 
-    def detect(self, path: Path) -> list[DetectedFace]:
-        with Image.open(path) as img:
-            img.draft("RGB", (DETECTION_MAX_SIDE, DETECTION_MAX_SIDE))
-            img = ImageOps.exif_transpose(img).convert("RGB")
-            img.thumbnail((DETECTION_MAX_SIDE, DETECTION_MAX_SIDE), Image.LANCZOS)
-            bgr = np.asarray(img)[:, :, ::-1].copy()
-        height, width = bgr.shape[:2]
-        with self._lock:
-            app = self._load()
-            if app is None:
-                return []
-            raw = app.get(bgr)
-        faces: list[DetectedFace] = []
-        for f in raw:
-            x1, y1, x2, y2 = (float(v) for v in f.bbox)
-            if float(f.det_score) < self.min_score or min(x2 - x1, y2 - y1) < self.min_size_px:
-                continue
-            emb = getattr(f, "normed_embedding", None)
-            if emb is None:
-                continue
-            faces.append(
-                DetectedFace(
-                    x1=max(0.0, x1 / width),
-                    y1=max(0.0, y1 / height),
-                    x2=min(1.0, x2 / width),
-                    y2=min(1.0, y2 / height),
-                    det_score=float(f.det_score),
-                    embedding=np.asarray(emb, dtype=np.float32),
-                )
-            )
+    async def detect(self, path: Path) -> list[DetectedFace]:
+        try:
+            body = await asyncio.to_thread(jpeg_bytes, path, self.endpoint.max_side, 90)
+        except (OSError, ValueError) as exc:
+            raise FaceImageError(f"{type(exc).__name__}: {exc}") from exc
+        payload = await self._post(body)
+        faces = self._parse(payload)
+        self.unavailable_reason = None
         return faces
+
+    async def _post(self, body: bytes) -> dict:
+        last: Optional[str] = None
+        for attempt in range(1, self.retries + 1):
+            try:
+                async with self._semaphore:
+                    r = await self._http.post("/v1/faces", content=body, headers={"Content-Type": "image/jpeg"})
+            except httpx.TransportError as exc:  # brak połączenia, timeout
+                last = f"{type(exc).__name__}: {exc}"
+            else:
+                if r.status_code == 200:
+                    try:
+                        return r.json()
+                    except ValueError as exc:
+                        raise FaceImageError(f"Serwer twarzy zwrócił niepoprawny JSON: {r.text[:120]!r}") from exc
+                detail = _detail(r)
+                if r.status_code in (400, 413, 422):
+                    raise FaceImageError(f"HTTP {r.status_code}: {detail}")
+                if r.status_code not in _RETRY_STATUS:  # 401/403/404 – zła konfiguracja, ponawianie nic nie da
+                    raise self._offline(f"Serwer twarzy {self.url}: HTTP {r.status_code}: {detail}")
+                last = f"HTTP {r.status_code}: {detail}"
+            if attempt < self.retries:
+                delay = self.base_delay_s * 2 ** (attempt - 1)
+                log.warning("Serwer twarzy %s: %s – ponowienie %s/%s za %.1fs", self.url, last, attempt, self.retries - 1, delay)
+                await asyncio.sleep(delay)
+        raise self._offline(f"Serwer twarzy {self.url} nie odpowiada: {last}")
+
+    def _parse(self, payload: dict) -> list[DetectedFace]:
+        try:
+            if payload.get("api_version", SERVER_API_VERSION) != SERVER_API_VERSION:
+                raise self._offline(
+                    f"Serwer twarzy {self.url} ma inną wersję API ({payload.get('api_version')}) – zaktualizuj face-server"
+                )
+            self.server_model = payload.get("model")
+            width, height = float(payload["width"]), float(payload["height"])
+            faces: list[DetectedFace] = []
+            for f in payload["faces"]:
+                x1, y1, x2, y2 = (float(v) for v in f["bbox"])
+                score = float(f["det_score"])
+                if score < self.min_score or min(x2 - x1, y2 - y1) < self.min_size_px:
+                    continue
+                emb = np.frombuffer(base64.b64decode(f["embedding"], validate=True), dtype="<f4").astype(np.float32)
+                if emb.shape[0] != EMBEDDING_DIM or not np.all(np.isfinite(emb)):
+                    continue
+                norm = float(np.linalg.norm(emb))
+                if norm == 0:
+                    continue
+                faces.append(
+                    DetectedFace(
+                        x1=max(0.0, x1 / width),
+                        y1=max(0.0, y1 / height),
+                        x2=min(1.0, x2 / width),
+                        y2=min(1.0, y2 / height),
+                        det_score=score,
+                        embedding=emb / norm,
+                    )
+                )
+            return faces
+        except (KeyError, TypeError, ValueError, ZeroDivisionError, binascii.Error) as exc:
+            raise FaceImageError(f"Niezrozumiała odpowiedź serwera twarzy: {type(exc).__name__}: {exc}") from exc
+
+
+def _detail(r: httpx.Response) -> str:
+    try:
+        data = r.json()
+        if isinstance(data, dict) and isinstance(data.get("detail"), str):
+            return data["detail"][:200]
+    except ValueError:
+        pass
+    return r.text[:200] or r.reason_phrase
 
 
 def to_blob(embedding: np.ndarray) -> bytes:

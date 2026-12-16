@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from ..config import Settings
 from ..models import Face, Photo, PhotoStatus, utcnow
-from ..services.faces import ClusterResult, DetectedFace, FaceEngine, cluster_faces, to_blob
+from ..services.faces import ClusterResult, DetectedFace, FaceClient, FaceDetector, FaceImageError, cluster_faces, to_blob
 from ..services.scene import SCENE_PROMPT, SCENE_SYSTEM, SceneAnswer, gps_folder
 from ..services.vlm import AIBadResponse, VisionClient, encode_image
 from .base import BackgroundStage
@@ -45,15 +45,19 @@ class AnalysisWorker(BackgroundStage):
         session_factory: sessionmaker[Session],
         pipeline: "Pipeline",
         client: Optional[VisionClient] = None,
-        face_engine: Optional[FaceEngine] = None,
+        face_engine: Optional[FaceDetector] = None,
     ):
         super().__init__(settings, session_factory, pipeline)
         self.enabled = settings.analysis_enabled
         self.client = client or VisionClient(settings.analysis, settings.ai_retries, settings.ai_retry_base_delay_s)
-        self.faces: Optional[FaceEngine] = None
+        self.faces: Optional[FaceDetector] = None
         if settings.faces_enabled:
-            self.faces = face_engine or FaceEngine(
-                settings.face_model, settings.models_dir, settings.face_min_score, settings.face_min_size_px
+            self.faces = face_engine or FaceClient(
+                settings.faces,
+                settings.ai_retries,
+                settings.ai_retry_base_delay_s,
+                settings.face_min_score,
+                settings.face_min_size_px,
             )
         self._new_faces = 0
         self._cluster_lock = threading.Lock()
@@ -61,6 +65,8 @@ class AnalysisWorker(BackgroundStage):
 
     async def on_stop(self) -> None:
         await self.client.close()
+        if self.faces is not None:
+            await self.faces.close()
 
     # --- baza (wątki) ----------------------------------------------------------
     def _next_batch(self) -> list[_Job]:
@@ -146,14 +152,13 @@ class AnalysisWorker(BackgroundStage):
 
         faces: Optional[list[DetectedFace]] = None
         error: Optional[str] = None
-        if self.faces is not None and self.faces.available:
+        if self.faces is not None:
+            # Serwer twarzy nie odpowiada -> AIUnavailable leci wyżej: etap czeka, zdjęcie zostaje w kolejce.
             try:
-                faces = await asyncio.to_thread(self.faces.detect, path)
-            except Exception as exc:  # nieczytelny obraz itp. – analiza idzie dalej bez twarzy
-                error = f"Twarze: {type(exc).__name__}: {exc}"[:300]
+                faces = await self.faces.detect(path)
+            except FaceImageError as exc:  # to jedno zdjęcie – analiza idzie dalej bez twarzy
+                error = f"Twarze: {exc}"[:300]
                 faces = []
-            if not self.faces.available:  # model nie załadował się przy tej próbie
-                faces = None
 
         scene = description = None
         if job.lat is not None and job.lon is not None:

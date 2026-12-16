@@ -6,3 +6,4 @@ backend/data/
 node_modules/
 frontend/dist/
 .env
+face-server/models/

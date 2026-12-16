@@ -166,6 +166,7 @@ class FacesState(BaseModel):
     enabled: bool
     available: bool
     reason: Optional[str]
+    url: Optional[str] = None  # serwer twarzy (face-server) w LAN
 
 
 class PipelineOut(BaseModel):

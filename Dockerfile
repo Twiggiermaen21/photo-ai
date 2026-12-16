@@ -8,28 +8,22 @@ RUN npm ci --no-audit --no-fund
 COPY frontend/ ./
 RUN npm run build
 
-# --- 2. Zależności Pythona (insightface wymaga kompilatora) -----------------
+# --- 2. Zależności Pythona -------------------------------------------------
+# Bez insightface/onnxruntime: twarze rozpoznaje osobny serwer (face-server/) na maszynie z GPU.
 FROM python:3.12-slim AS python-deps
-RUN apt-get update \
- && apt-get install -y --no-install-recommends build-essential \
- && rm -rf /var/lib/apt/lists/*
 RUN python -m venv /venv
 ENV PATH=/venv/bin:$PATH PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
 COPY backend/requirements.txt /tmp/requirements.txt
 RUN pip install --upgrade pip wheel setuptools \
- && pip install -r /tmp/requirements.txt \
- # insightface ciągnie pełne opencv-python (wymaga libGL); wersja headless wystarczy na serwerze
- && if pip show opencv-python >/dev/null 2>&1; then \
-      pip uninstall -y opencv-python && pip install opencv-python-headless; \
-    fi
+ && pip install -r /tmp/requirements.txt
 
 # --- 3. Obraz uruchomieniowy ------------------------------------------------
 FROM python:3.12-slim
 RUN apt-get update \
- && apt-get install -y --no-install-recommends libglib2.0-0 libgomp1 tini \
+ && apt-get install -y --no-install-recommends tini \
  && rm -rf /var/lib/apt/lists/* \
  && useradd --create-home --uid 1000 photoai \
- # /data to wolumen (token, podglądy, modele twarzy); 1777 – działa dla dowolnego PUID
+ # /data to wolumen (token, podglądy); 1777 – działa dla dowolnego PUID
  && mkdir -p /data && chmod 1777 /data
 
 COPY --from=python-deps /venv /venv

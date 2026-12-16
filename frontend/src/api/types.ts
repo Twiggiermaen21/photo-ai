@@ -127,7 +127,7 @@ export interface PipelineState {
   ingest_progress: { archive_id: number; name: string; processed: number; total: number } | null;
   triage_ai: { base_url: string; model: string; json_schema: boolean };
   analysis_ai: { base_url: string; model: string; json_schema: boolean };
-  faces: { enabled: boolean; available: boolean; reason: string | null };
+  faces: { enabled: boolean; available: boolean; reason: string | null; url: string | null };
   output_dirs: string[];
   /** PHOTOAI_OUTPUT_DIR z .env; null = folder PhotoAI obok ZIP-ów. */
   output_dir: string | null;

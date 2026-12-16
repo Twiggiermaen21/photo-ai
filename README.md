@@ -1,12 +1,12 @@
 # Photo AI – porządkowanie zdjęć z archiwów ZIP
 
-Aplikacja do uporządkowania dużego archiwum zdjęć (np. eksportów z Google Photos albo kopii telefonów spakowanych do ZIP-ów). Wszystko działa lokalnie: modele językowo-wizyjne działają w Twojej sieci LAN (LM Studio albo llama-server), a twarze rozpoznaje insightface na CPU.
+Aplikacja do uporządkowania dużego archiwum zdjęć (np. eksportów z Google Photos albo kopii telefonów spakowanych do ZIP-ów). Wszystko działa w Twojej sieci, bez chmury. Program jest lekki i może stać np. na serwerze NAS. Ciężkie modele AI działają na innej maszynie z GPU: modele językowo-wizyjne w LM Studio albo llama-server, a rozpoznawanie twarzy w dołączonym serwerze [face-server/](face-server/) (insightface).
 
 Interfejs ma trzy zakładki, ułożone w kolejności pracy:
 
 1. **Rozpakowanie.** Przeglądasz katalog na serwerze, zaznaczasz archiwa ZIP i dodajesz je do kolejki. Archiwa są rozpakowywane po kolei do folderu wyników z `.env`. Przy rozpakowaniu liczę SHA-256 i pHash, odczytuję EXIF, a identyczne i niemal identyczne zdjęcia odkładam do `Powtorzenia/`.
 2. **Odsiew śmieci.** Szybki model VLM ocenia każde zdjęcie. Zrzuty czatów, zdjęcia kartek, paragonów i pustych stron oraz memy trafiają do `Kosz/`. W poczekalni przeglądasz je razem z powtórzeniami. Pomyłki przywracasz przyciskiem **Zachowaj**, a resztę usuwasz na dobre po potwierdzeniu.
-3. **Porządkowanie.** Dla czystych zdjęć odczytuję datę z EXIF i miejsce z GPS (offline, GeoNames), a gdy zdjęcie nie ma GPS, dokładny model nazywa scenerię. Rozpoznaję też twarze i grupuję je w osoby (DBSCAN). Przycisk **Utwórz foldery** układa zdjęcia w `Posortowane/Rok/Miesiąc/Miejsce_lub_sceneria/` oraz `Posortowane/Osoby/Osoba_N/`.
+3. **Porządkowanie.** Dla czystych zdjęć odczytuję datę z EXIF i miejsce z GPS (offline, GeoNames), a gdy zdjęcie nie ma GPS, dokładny model nazywa scenerię. Twarze wykrywa serwer twarzy na maszynie z GPU, a program grupuje je w osoby (DBSCAN). Przycisk **Utwórz foldery** układa zdjęcia w `Posortowane/Rok/Miesiąc/Miejsce_lub_sceneria/` oraz `Posortowane/Osoby/Osoba_N/`.
 
 Oryginalne pliki ZIP nigdy nie są zmieniane.
 
@@ -48,13 +48,51 @@ Po starcie UI jest pod http://127.0.0.1:8000.
 - `PHOTOS_DIR` to katalog z archiwami ZIP. W kontenerze jest widoczny jako `/mnt/zdjecia` i zamontowany tylko do odczytu.
 - `OUTPUT_DIR` to folder wyników, w kontenerze `/mnt/wyniki`. Utwórz go przed pierwszym startem, inaczej Docker założy go jako root.
 - `PUID`/`PGID` (wynik `id -u` i `id -g`) to właściciel plików tworzonych w folderze wyników.
-- Baza PostgreSQL 17 działa w osobnym kontenerze `db` z wolumenem `pgdata`. Token, podglądy i model twarzy (buffalo_l, ok. 300 MB, pobierany przy pierwszym użyciu) leżą w wolumenie `appdata`.
+- Baza PostgreSQL 17 działa w osobnym kontenerze `db` z wolumenem `pgdata`. Token i podglądy leżą w wolumenie `appdata`.
 - Aplikacja działa jako jeden proces, bo worker w tle jest częścią aplikacji. Nie uruchamiaj kilku replik.
 - `APP_BIND=0.0.0.0` udostępnia UI w sieci LAN. Token jest wtedy nadal wymagany, ale połączenie nie jest szyfrowane, więc w niezaufanej sieci postaw przed aplikacją reverse proxy z HTTPS.
 
 Aktualizacja: `git pull && docker compose up -d --build`. Schemat bazy uzupełnia się sam przy starcie.
 
-## Modele AI
+## Maszyna z AI (GPU)
+
+Program łączy się z trzema usługami w LAN. Wszystkie mogą działać na jednym komputerze z kartą graficzną:
+
+| Usługa | Do czego | Ustawienia w `.env` programu |
+|---|---|---|
+| szybki model VLM (LM Studio / llama-server) | zakładka 2: odsiew śmieci | `PHOTOAI_TRIAGE_HOST`, `_PORT`, `_MODEL` |
+| dokładny model VLM | zakładka 3: sceneria zdjęć bez GPS | `PHOTOAI_ANALYSIS_HOST`, `_PORT`, `_MODEL` |
+| serwer twarzy [face-server/](face-server/) | zakładka 3: wykrywanie twarzy i wektory cech | `PHOTOAI_FACES_HOST`, `_PORT`, `_TOKEN` |
+
+### Serwer twarzy
+
+Serwer twarzy to mała usługa HTTP z modelem insightface buffalo_l (ok. 300 MB, pobierany przy pierwszym starcie). Dostaje zmniejszone zdjęcie (do 1600 px, `PHOTOAI_FACES_MAX_SIDE`) i zwraca ramki twarzy oraz wektory cech. Niczego nie zapisuje. Grupowanie twarzy w osoby odbywa się w programie, a zdjęcia nie opuszczają Twojej sieci.
+
+Na maszynie z GPU NVIDIA i Dockerem (z NVIDIA Container Toolkit):
+
+```bash
+cd face-server
+cp .env.example .env
+python3 -c "import secrets; print(secrets.token_urlsafe(32))"   # wpisz jako FACE_SERVER_TOKEN
+docker compose up -d --build
+curl http://127.0.0.1:8100/health      # "status": "ok", "providers": ["CUDAExecutionProvider", ...]
+```
+
+Bez Dockera, np. na Windowsie obok LM Studio:
+
+```powershell
+cd face-server
+python -m venv .venv
+.venv\Scripts\pip install -r requirements.txt "onnxruntime-gpu[cuda,cudnn]"   # bez GPU: onnxruntime
+$env:FACE_SERVER_TOKEN = "<ten sam sekret>"
+.venv\Scripts\python -m uvicorn server:app --host 0.0.0.0 --port 8100
+```
+
+W `.env` programu ustaw `PHOTOAI_FACES_HOST` na adres tej maszyny i `PHOTOAI_FACES_TOKEN` na ten sam sekret. Bez GPU serwer działa na CPU, tylko wolniej. Gdy serwer twarzy nie odpowiada, analiza w zakładce 3 czeka, a zdjęcia zostają w kolejce. Bez rozpoznawania twarzy ustaw `PHOTOAI_FACES_ENABLED=false`.
+
+API serwera: `GET /health` (bez tokenu) oraz `POST /v1/faces` z obrazem JPEG/PNG w treści i nagłówkiem `Authorization: Bearer <token>`. Odpowiedź ma postać `{"width", "height", "model", "faces": [{"bbox": [x1, y1, x2, y2], "det_score", "embedding": "<base64 512×float32>"}]}`.
+
+## Modele VLM
 
 Oba modele to dowolne modele wizyjne udostępniane przez API zgodne z OpenAI (`/v1/chat/completions`), np. Qwen2.5-VL w LM Studio. Adresy ustawia się w `.env` (`PHOTOAI_TRIAGE_*`, `PHOTOAI_ANALYSIS_*`) albo na górze [backend/app/config.py](backend/app/config.py).
 
@@ -153,6 +191,7 @@ Duplikaty wykrywa SHA-256 (kopie 1:1) oraz odległość Hamminga pHash ≤ `PHOT
 | `PHOTOAI_PHASH_THRESHOLD` | `4` |
 | `PHOTOAI_ANALYSIS_THREADS` | `min(8, liczba CPU)` |
 | `PHOTOAI_MAX_ARCHIVE_BYTES` | 100 GiB |
+| `PHOTOAI_FACE_MIN_SCORE`, `PHOTOAI_FACE_MIN_SIZE_PX` | `0.6`, `40` (twarze mniej pewne lub mniejsze są pomijane) |
 | `PHOTOAI_FACE_CLUSTER_EPS`, `PHOTOAI_PERSON_MIN_PHOTOS` | `0.5`, `2` |
 | `PHOTOAI_AI_RETRIES`, `PHOTOAI_AI_OFFLINE_COOLDOWN` | `4`, `30` s |
 | `PHOTOAI_API_TOKEN` | generowany do `<data>/api_token` |
@@ -169,6 +208,7 @@ photo-ai/
 │   ├── api/             endpointy REST
 │   ├── services/        rozpakowanie, hashe/EXIF, duplikaty, VLM, twarze, układ folderów
 │   └── worker/          etapy w tle: ingest → triage → analysis
+├── face-server/         serwer twarzy (insightface) dla maszyny z GPU
 ├── frontend/src/        React + Vite + Tailwind: App.tsx, views/{Extract,Cleanup,Organize}.tsx
 ├── Dockerfile
 └── docker-compose.yml

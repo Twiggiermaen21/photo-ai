@@ -1,0 +1,9 @@
+# Serwer twarzy Photo AI. Do tego JEDEN z pakietów ONNX Runtime:
+#   GPU NVIDIA:  pip install "onnxruntime-gpu[cuda,cudnn]"   (biblioteki CUDA/cuDNN z pip, wystarczy sterownik)
+#   tylko CPU:   pip install onnxruntime
+fastapi>=0.115
+uvicorn[standard]>=0.30
+numpy>=1.26
+Pillow>=10.0
+insightface>=0.7.3
+opencv-python-headless>=4.8

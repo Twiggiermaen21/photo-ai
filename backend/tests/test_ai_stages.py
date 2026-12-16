@@ -36,7 +36,10 @@ class FakeFaces:
             v = rng.normal(size=512).astype(np.float32)
             self.people[name] = v / np.linalg.norm(v)
 
-    def detect(self, path: Path) -> list[DetectedFace]:
+    async def close(self) -> None:
+        pass
+
+    async def detect(self, path: Path) -> list[DetectedFace]:
         found = []
         for name, emb in self.people.items():
             if name in path.name:

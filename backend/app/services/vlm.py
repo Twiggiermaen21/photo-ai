@@ -39,8 +39,8 @@ _TRANSIENT = (
 )
 
 
-def encode_image(path: Path, max_side: int, quality: int = 85) -> str:
-    """Zmniejsza obraz w RAM (oryginał nietknięty) i zwraca data URL JPEG."""
+def jpeg_bytes(path: Path, max_side: int, quality: int = 85) -> bytes:
+    """Zmniejsza obraz w RAM (oryginał nietknięty), uwzględnia orientację EXIF, zwraca JPEG."""
     with Image.open(path) as img:
         img.draft("RGB", (max_side, max_side))
         img = ImageOps.exif_transpose(img)
@@ -49,7 +49,12 @@ def encode_image(path: Path, max_side: int, quality: int = 85) -> str:
             img = img.convert("RGB")
         buf = io.BytesIO()
         img.save(buf, "JPEG", quality=quality)
-    return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+    return buf.getvalue()
+
+
+def encode_image(path: Path, max_side: int, quality: int = 85) -> str:
+    """Obraz zmniejszony w RAM jako data URL JPEG (dla modeli VLM)."""
+    return "data:image/jpeg;base64," + base64.b64encode(jpeg_bytes(path, max_side, quality)).decode("ascii")
 
 
 _THINK = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)

@@ -49,7 +49,7 @@ services:
       - ${PHOTOS_DIR:?Ustaw PHOTOS_DIR w .env}:/mnt/zdjecia:ro
       # Folder wyników: Oczekujace, Zdjecia, Kosz, Powtorzenia, Nieczytelne, Posortowane.
       - ${OUTPUT_DIR:?Ustaw OUTPUT_DIR w .env}:/mnt/wyniki
-      # Token API, podglądy, modele twarzy (buffalo_l ~300 MB, pobierany przy pierwszym użyciu).
+      # Token API i podglądy zdjęć.
       - appdata:/data
     ports:
       # Domyślnie tylko z tego komputera. Dostęp z LAN: APP_BIND=0.0.0.0 (token i tak jest wymagany).

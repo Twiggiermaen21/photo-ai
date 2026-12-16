@@ -1,0 +1,36 @@
+# Serwer twarzy na maszynie z GPU (tej samej co LM Studio albo innej).
+#   cp .env.example .env    # ustaw FACE_SERVER_TOKEN (ten sam w PHOTOAI_FACES_TOKEN programu)
+#   docker compose up -d --build
+#   curl http://<ip-tej-maszyny>:8100/health
+
+name: photoai-faces
+
+services:
+  face-server:
+    build:
+      context: .
+      args:
+        ORT_PACKAGE: ${ORT_PACKAGE:-onnxruntime-gpu[cuda,cudnn]}
+    image: photoai-face-server:latest
+    restart: unless-stopped
+    environment:
+      FACE_SERVER_TOKEN: ${FACE_SERVER_TOKEN:?Ustaw FACE_SERVER_TOKEN w .env}
+      FACE_MODEL: ${FACE_MODEL:-buffalo_l}
+      FACE_PROVIDERS: ${FACE_PROVIDERS:-CUDAExecutionProvider,CPUExecutionProvider}
+    volumes:
+      - models:/models          # buffalo_l (~300 MB) pobierany przy pierwszym starcie
+    ports:
+      # Dostępny w LAN – program Photo AI łączy się z innej maszyny. Token jest wymagany.
+      - "${FACE_BIND:-0.0.0.0}:${FACE_PORT:-8100}:8100"
+    # GPU NVIDIA (wymaga NVIDIA Container Toolkit). Na samym CPU usuń tę sekcję
+    # i zbuduj z ORT_PACKAGE=onnxruntime.
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+volumes:
+  models:
