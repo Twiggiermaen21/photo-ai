@@ -22,6 +22,7 @@ from ..models import Archive, ArchiveStatus, Photo, PhotoStatus, utcnow
 from ..services.dedup import Deduplicator, DuplicateIndex
 from ..services.extractor import ArchiveError, extract_images
 from ..services.imaging import analyze_file
+from ..services.layout import PENDING_DIR, archive_dirs, archive_label, output_root, relocate
 from .base import BackgroundStage, StageStopped
 
 if TYPE_CHECKING:
@@ -69,7 +70,10 @@ class IngestWorker(BackgroundStage):
 
     def _rebuild_index(self, s: Session, exclude: Iterable[int] = ()) -> None:
         index = DuplicateIndex.from_db(s, self.settings.phash_threshold, exclude)
-        self._dedup = Deduplicator(index, self.settings.extracted_dir, self.settings.duplicates_dir)
+        self._dedup = Deduplicator(index, self._relocate)
+
+    def _relocate(self, photo: Photo) -> None:
+        relocate(photo, photo.archive, self.settings)
 
     def _claim_next(self) -> Optional[int]:
         with self.session_factory() as s:
@@ -108,8 +112,8 @@ class IngestWorker(BackgroundStage):
             for dep in orphans:
                 self._dedup.classify(s, dep)
             s.commit()
-        for root in (self.settings.extracted_dir, self.settings.duplicates_dir):
-            shutil.rmtree(root / str(archive.id), ignore_errors=True)
+        for directory in archive_dirs(archive, self.settings):
+            shutil.rmtree(directory, ignore_errors=True)
         archive.files_total = archive.files_processed = archive.files_skipped = 0
         archive.skipped_extensions = {}
         s.commit()
@@ -123,7 +127,7 @@ class IngestWorker(BackgroundStage):
                 self._reset_archive(s, archive)
                 result = extract_images(
                     Path(archive.path),
-                    self.settings.extracted_dir / str(archive.id),
+                    output_root(archive, self.settings) / PENDING_DIR / archive_label(archive),
                     self.settings.max_archive_uncompressed_bytes,
                 )
                 archive.files_total = len(result.files)
@@ -179,6 +183,7 @@ class IngestWorker(BackgroundStage):
                 s.add(photo)
                 s.flush()
                 self._dedup.classify(s, photo)
+                self._relocate(photo)  # nieczytelne -> Nieczytelne/ (duplikaty przeniósł już classify)
                 archive.files_processed += 1
                 # commit per plik: stan pliku na dysku i w bazie zawsze zgodny
                 s.commit()

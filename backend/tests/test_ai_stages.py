@@ -106,7 +106,13 @@ def test_full_ai_pipeline(settings, tmp_path):
             wait_idle(c)
             p = by_name(c)
 
-            # --- Etap 2 ---
+            # --- Etap 2: pliki rozłożone do Zdjecia / Kosz/<kategoria> / Powtorzenia ---
+            helper = tmp_path.resolve() / "PhotoAI"
+            assert Path(p["czat.png"]["current_path"]) == helper / "Kosz" / "Zrzuty_ekranu" / "telefon" / "Screenshots" / "czat.png"
+            assert Path(p["paragon.jpg"]["current_path"]).parent == helper / "Kosz" / "Notatki_i_paragony" / "telefon" / "Notatki"
+            assert Path(p["czat_kopia.png"]["current_path"]).is_relative_to(helper / "Powtorzenia")
+            assert Path(p["anna_krakow.jpg"]["current_path"]).is_relative_to(helper / "Zdjecia")
+            assert Path(p["zagadka.jpg"]["current_path"]).is_relative_to(helper / "Oczekujace")
             assert p["czat.png"]["status"] == "TRASH_CANDIDATE" and p["czat.png"]["category"] == "SCREENSHOT_CHAT"
             assert p["czat_kopia.png"]["status"] == "DUPLICATE"
             assert p["paragon.jpg"]["category"] == "DOCUMENT_NOTE"
@@ -141,6 +147,8 @@ def test_full_ai_pipeline(settings, tmp_path):
             wait_idle(c)
             czat = c.get(f"/api/photos/{p['czat.png']['id']}").json()
             assert czat["status"] == "ANALYZED" and czat["kept_by_user"] is True
+            assert Path(czat["current_path"]) == helper / "Zdjecia" / "telefon" / "Screenshots" / "czat.png"  # z Kosza do Zdjec
+            assert not Path(p["czat.png"]["current_path"]).exists()
 
             assert c.post("/api/review/delete", json={"ids": [p["paragon.jpg"]["id"]]}).status_code == 422  # brak confirm
             paragon_file = Path(p["paragon.jpg"]["current_path"])
@@ -157,7 +165,9 @@ def test_full_ai_pipeline(settings, tmp_path):
             # --- Segregacja ---
             out = c.post("/api/pipeline/organize").json()
             assert out["sorted_new"] == 4 and out["persons"] == 2
-            root = cfg.sorted_dir
+            helper = tmp_path.resolve() / "PhotoAI"
+            root = helper / "Posortowane"
+            assert out["sorted_dirs"] == [str(root)]
             assert (root / "2020" / "05" / "krakow" / "anna_krakow.jpg").is_file()
             assert (root / "2021" / "08" / "gory" / "anna_tomek_gory.jpg").is_file()
             # zdjęcia bez daty EXIF -> data wpisu w ZIP; bez niej -> Bez_daty

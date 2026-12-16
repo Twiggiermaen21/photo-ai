@@ -10,6 +10,11 @@ from .models import ArchiveStatus, Category, DuplicateKind, PhotoStatus
 
 class ArchiveCreate(BaseModel):
     paths: list[str] = Field(min_length=1, description="Absolutne ścieżki do plików .zip na dysku serwera")
+    output_dir: Optional[str] = Field(
+        None,
+        description="Folder pomocniczy na wyniki (Zdjecia, Kosz, Powtorzenia, ...). "
+        "Domyślnie <katalog ZIP-a>/PhotoAI.",
+    )
 
 
 class ArchiveOut(BaseModel):
@@ -22,6 +27,8 @@ class ArchiveOut(BaseModel):
 
     id: int
     path: str
+    output_dir: Optional[str]
+    label: Optional[str]
     status: ArchiveStatus
     error: Optional[str]
     files_total: int
@@ -168,7 +175,7 @@ class PipelineOut(BaseModel):
     triage_ai: AIEndpointOut
     analysis_ai: AIEndpointOut
     faces: FacesState
-    sorted_dir: str
+    output_dirs: list[str]  # foldery pomocnicze wszystkich archiwów
 
 
 class OrganizeOut(BaseModel):
@@ -178,7 +185,7 @@ class OrganizeOut(BaseModel):
     persons: int
     person_links: int
     hardlinks: bool
-    sorted_dir: str
+    sorted_dirs: list[str]
 
 
 class ClusterOut(BaseModel):
@@ -243,6 +250,15 @@ class ImportCandidate(BaseModel):
     archive_status: Optional[ArchiveStatus]
 
 
-class ImportListing(BaseModel):
-    import_dirs: list[str]
-    items: list[ImportCandidate]
+class BrowseEntry(BaseModel):
+    name: str
+    path: str
+
+
+class BrowseOut(BaseModel):
+    path: Optional[str]          # None = lista katalogów startowych
+    parent: Optional[str]        # None = wyżej nie wolno
+    roots: list[str]
+    dirs: list[BrowseEntry]
+    zips: list[ImportCandidate]
+    helper_dir: Optional[str]    # gdzie trafią wyniki ZIP-ów z tego katalogu

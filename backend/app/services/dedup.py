@@ -1,8 +1,7 @@
 """Wykrywanie duplikatów: dokładnych (SHA-256) i wizualnych (pHash, odległość Hamminga)."""
 from __future__ import annotations
 
-import shutil
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
@@ -11,7 +10,6 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..models import DuplicateKind, Photo, PhotoStatus
-from .extractor import unique_path
 from .imaging import phash_distance
 
 HASH_BITS = 64
@@ -107,32 +105,23 @@ def quality_key(p: Photo) -> tuple:
 
 
 class Deduplicator:
-    """Klasyfikuje nowo dodane zdjęcie i przenosi duplikaty do katalogu `duplicates`."""
+    """Klasyfikuje nowo dodane zdjęcie; `relocate` przenosi plik do folderu zgodnego ze statusem."""
 
-    def __init__(self, index: DuplicateIndex, extracted_root: Path, duplicates_root: Path):
+    def __init__(self, index: DuplicateIndex, relocate: Callable[[Photo], None]):
         self.index = index
-        self.extracted_root = extracted_root.resolve()
-        self.duplicates_root = duplicates_root.resolve()
+        self._relocate = relocate
 
     # --- operacje na plikach -------------------------------------------------
     def _move_aside(self, photo: Photo) -> None:
-        rel = Path(photo.extracted_path).resolve().relative_to(self.extracted_root)
-        target = unique_path(self.duplicates_root / rel)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.move(photo.current_path, target)
-        photo.current_path = str(target)
+        self._relocate(photo)  # status DUPLICATE -> Powtorzenia/
 
     def restore(self, photo: Photo) -> None:
-        """Przywraca duplikat do roli zdjęcia kanonicznego (plik wraca do `extracted`)."""
-        if Path(photo.current_path) != Path(photo.extracted_path) and Path(photo.current_path).exists():
-            target = Path(photo.extracted_path)
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.move(photo.current_path, target)
-        photo.current_path = photo.extracted_path
+        """Przywraca duplikat do roli zdjęcia kanonicznego (plik wraca do Oczekujace/)."""
         photo.status = PhotoStatus.NEW
         photo.duplicate_of_id = None
         photo.duplicate_kind = None
         photo.phash_distance = None
+        self._relocate(photo)
 
     def _mark_duplicate(self, photo: Photo, original_id: int, kind: DuplicateKind, distance: int) -> None:
         photo.status = PhotoStatus.DUPLICATE

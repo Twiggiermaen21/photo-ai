@@ -107,7 +107,9 @@ def pipeline_status(
             available=faces is not None and faces.available,
             reason=faces.unavailable_reason if faces is not None else "Wyłączone (PHOTOAI_FACES_ENABLED)",
         ),
-        sorted_dir=str(settings.sorted_dir),
+        output_dirs=sorted(
+            {d for (d,) in session.execute(select(Archive.output_dir).where(Archive.output_dir.is_not(None)))}
+        ),
     )
 
 
@@ -143,9 +145,8 @@ def organize_photos(
     session: Session = Depends(get_session),
     settings: Settings = Depends(get_settings),
 ) -> OrganizeOut:
-    """Układa przeanalizowane zdjęcia w Posortowane/Rok/Miesiac/Folder oraz Posortowane/Osoby."""
-    result = organize(session, settings.sorted_dir, settings.person_min_photos)
-    return OrganizeOut(**vars(result), sorted_dir=str(settings.sorted_dir))
+    """Układa przeanalizowane zdjęcia w <folder pomocniczy>/Posortowane/Rok/Miesiac/Folder i .../Osoby."""
+    return OrganizeOut(**vars(organize(session, settings)))
 
 
 @router.post("/recluster", response_model=ClusterOut)

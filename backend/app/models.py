@@ -66,6 +66,9 @@ class Archive(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     path: Mapped[str] = mapped_column(String, unique=True)
+    # Folder pomocniczy (np. /zdjecia/2019/PhotoAI) i nazwa podfolderu tego archiwum w nim
+    output_dir: Mapped[Optional[str]]
+    label: Mapped[Optional[str]]
     status: Mapped[ArchiveStatus] = mapped_column(_enum(ArchiveStatus), default=ArchiveStatus.PENDING, index=True)
     error: Mapped[Optional[str]] = mapped_column(Text)
 

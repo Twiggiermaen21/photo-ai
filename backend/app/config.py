@@ -95,12 +95,13 @@ class Settings:
     # --- API / UI ---
     # Token wymagany w nagłówku X-API-Token. None -> wygenerowany i zapisany w data/api_token.
     api_token: Optional[str] = None
-    # Katalogi, z których wolno importować ZIP-y (pusty = dowolna ścieżka). UI listuje z nich archiwa.
-    import_dirs: tuple[Path, ...] = ()
+    # Katalogi, które wolno przeglądać w UI i z których wolno importować ZIP-y.
+    # Pusty = katalog domowy użytkownika. W Dockerze: zamontowany katalog ze zdjęciami.
+    browse_roots: tuple[Path, ...] = ()
+    # Folder pomocniczy tworzony obok wybranych ZIP-ów: <lokalizacja>/<helper_dir_name>/Zdjecia, Kosz, ...
+    helper_dir_name: str = "PhotoAI"
     # Zbudowany frontend (frontend/dist) serwowany pod "/"; None = tylko API.
     frontend_dir: Optional[Path] = None
-    # Wynik segregacji; domyślnie <data>/Posortowane
-    sorted_dir_override: Optional[Path] = None
 
     @property
     def api_token_file(self) -> Path:
@@ -118,18 +119,17 @@ class Settings:
         return token
 
     @property
+    def roots(self) -> tuple[Path, ...]:
+        return self.browse_roots or (Path.home().resolve(),)
+
+    def is_allowed(self, path: Path) -> bool:
+        """Czy ścieżka leży w jednym z katalogów dozwolonych do przeglądania/importu."""
+        return any(root == path or root in path.parents for root in self.roots)
+
+    @property
     def workspace_dir(self) -> Path:
+        """Pamięć podręczna aplikacji (podglądy). Zdjęcia leżą w folderach pomocniczych obok ZIP-ów."""
         return self.data_dir / "workspace"
-
-    @property
-    def extracted_dir(self) -> Path:
-        """Zdjęcia unikalne – wejście do kolejnych etapów."""
-        return self.workspace_dir / "extracted"
-
-    @property
-    def duplicates_dir(self) -> Path:
-        """Duplikaty odłożone na bok."""
-        return self.workspace_dir / "duplicates"
 
     @property
     def thumbnails_dir(self) -> Path:
@@ -141,12 +141,8 @@ class Settings:
         """Modele insightface (buffalo_l pobierany przy pierwszym użyciu)."""
         return self.data_dir / "models"
 
-    @property
-    def sorted_dir(self) -> Path:
-        return self.sorted_dir_override or self.data_dir / "Posortowane"
-
     def ensure_dirs(self) -> None:
-        for d in (self.data_dir, self.extracted_dir, self.duplicates_dir, self.thumbnails_dir, self.models_dir):
+        for d in (self.data_dir, self.thumbnails_dir, self.models_dir):
             d.mkdir(parents=True, exist_ok=True)
 
 
@@ -180,7 +176,6 @@ def load_settings() -> Settings:
     data_dir = Path(os.environ.get("PHOTOAI_DATA_DIR", BACKEND_DIR / "data")).resolve()
     frontend = os.environ.get("PHOTOAI_FRONTEND_DIR")
     frontend_dir = Path(frontend).resolve() if frontend else BACKEND_DIR.parent / "frontend" / "dist"
-    sorted_dir = os.environ.get("PHOTOAI_SORTED_DIR")
     defaults = Settings(data_dir=data_dir, database_url="")
     return Settings(
         data_dir=data_dir,
@@ -204,7 +199,8 @@ def load_settings() -> Settings:
         ai_retry_base_delay_s=_env("AI_RETRY_BASE_DELAY", defaults.ai_retry_base_delay_s),
         ai_offline_cooldown_s=_env("AI_OFFLINE_COOLDOWN", defaults.ai_offline_cooldown_s),
         api_token=os.environ.get("PHOTOAI_API_TOKEN") or None,
-        import_dirs=_paths(os.environ.get("PHOTOAI_IMPORT_DIRS", "")),
+        # PHOTOAI_IMPORT_DIRS – dawna nazwa, nadal działa
+        browse_roots=_paths(os.environ.get("PHOTOAI_BROWSE_ROOTS") or os.environ.get("PHOTOAI_IMPORT_DIRS", "")),
+        helper_dir_name=_env("HELPER_DIR_NAME", defaults.helper_dir_name),
         frontend_dir=frontend_dir if (frontend_dir / "index.html").is_file() else None,
-        sorted_dir_override=Path(sorted_dir).resolve() if sorted_dir else None,
     )

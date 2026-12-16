@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from ..config import Settings
 from ..models import Category, Photo, PhotoStatus, utcnow
 from ..schemas import PhotoOut, PhotoPage, ReviewDelete, ReviewFailure, ReviewFilter, ReviewIds, ReviewResult
+from ..services.layout import relocate
 from ..services.thumbnails import THUMBNAIL_SIZES, thumbnail_path
 from ..worker.pipeline import Pipeline
 from .deps import get_pipeline, get_session, get_settings
@@ -69,19 +70,30 @@ def review_ids(filter: ReviewFilter = "all", session: Session = Depends(get_sess
 
 
 @router.post("/keep", response_model=ReviewResult)
-def keep(body: ReviewIds, session: Session = Depends(get_session), pipeline: Pipeline = Depends(get_pipeline)):
-    """"Zachowaj": KEPT i dalej do Etapu 3 (twarze, sceneria, segregacja)."""
+def keep(
+    body: ReviewIds,
+    session: Session = Depends(get_session),
+    pipeline: Pipeline = Depends(get_pipeline),
+    settings: Settings = Depends(get_settings),
+):
+    """"Zachowaj": KEPT, plik wraca do Zdjecia/ i idzie do Etapu 3 (twarze, sceneria, segregacja)."""
     photos = session.scalars(select(Photo).where(Photo.id.in_(body.ids))).all()
     changed = 0
+    failed: list[ReviewFailure] = []
     for photo in photos:
-        if photo.status in KEEPABLE:
-            photo.status = PhotoStatus.KEPT
-            photo.kept_by_user = True
-            changed += 1
-    session.commit()
+        if photo.status not in KEEPABLE:
+            continue
+        photo.status = PhotoStatus.KEPT
+        photo.kept_by_user = True
+        try:
+            relocate(photo, photo.archive, settings)
+        except OSError as exc:
+            failed.append(ReviewFailure(id=photo.id, reason=f"Nie można przenieść pliku: {exc}"))
+        session.commit()
+        changed += 1
     if changed:
         pipeline.notify("analysis")
-    return ReviewResult(changed=changed, skipped=len(body.ids) - changed, failed=[])
+    return ReviewResult(changed=changed, skipped=len(body.ids) - changed, failed=failed)
 
 
 @router.post("/delete", response_model=ReviewResult)

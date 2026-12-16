@@ -111,6 +111,7 @@ def settings(tmp_path: Path) -> Settings:
         phash_threshold=4,
         analysis_threads=2,
         api_token=TEST_TOKEN,
+        browse_roots=(tmp_path.resolve(),),
         # Etapy AI włączają tylko testy, które podstawiają fałszywy serwer VLM.
         triage_enabled=False,
         analysis_enabled=False,

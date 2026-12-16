@@ -12,7 +12,7 @@ from ..models import Archive, ArchiveStatus, Photo, PhotoStatus
 from ..schemas import ArchiveCreate, ArchiveDetail, ArchiveOut, EnqueueResult, RejectedPath
 from ..worker.pipeline import Pipeline
 from .deps import get_pipeline, get_session, get_settings
-from .imports import is_within_import_dirs
+from ..services.scene import safe_folder_name
 
 router = APIRouter(prefix="/archives", tags=["archives"])
 
@@ -21,9 +21,9 @@ def _validate_zip(raw: str, settings: Settings) -> tuple[Path | None, str | None
     path = Path(raw).expanduser()
     if not path.is_absolute():
         return None, "Ścieżka musi być absolutna"
-    # Przed sprawdzeniem istnienia – nie zdradzamy, czy plik spoza katalogów importu istnieje.
-    if not is_within_import_dirs(path.resolve(), settings):
-        return None, "Ścieżka jest poza katalogami importu (PHOTOAI_IMPORT_DIRS)"
+    # Przed sprawdzeniem istnienia – nie zdradzamy, czy plik spoza dozwolonych katalogów istnieje.
+    if not settings.is_allowed(path.resolve()):
+        return None, "Ścieżka jest poza dozwolonymi katalogami (PHOTOAI_BROWSE_ROOTS)"
     try:
         path = path.resolve(strict=True)
     except (OSError, RuntimeError):
@@ -35,6 +35,31 @@ def _validate_zip(raw: str, settings: Settings) -> tuple[Path | None, str | None
     return path, None
 
 
+def _prepare_output_dir(raw: Path, settings: Settings) -> str | None:
+    """Tworzy folder pomocniczy i sprawdza prawo zapisu; zwraca powód odrzucenia albo None."""
+    if not settings.is_allowed(raw):
+        return f"Folder wyników {raw} jest poza dozwolonymi katalogami"
+    try:
+        raw.mkdir(parents=True, exist_ok=True)
+        probe = raw / ".photoai-write-test"
+        probe.write_bytes(b"")
+        probe.unlink()
+    except OSError as exc:
+        return f"Brak prawa zapisu w {raw}: {exc.strerror or exc}"
+    return None
+
+
+def _unique_label(session: Session, output_dir: str, zip_path: Path, taken: set[tuple[str, str]]) -> str:
+    """Nazwa podfolderu archiwum w folderze pomocniczym (np. Zdjecia/wakacje_2019/), unikalna."""
+    base = safe_folder_name(zip_path.stem, max_len=60)
+    used = {label for (label,) in session.execute(select(Archive.label).where(Archive.output_dir == output_dir))}
+    used |= {label for (out, label) in taken if out == output_dir}
+    label, n = base, 2
+    while label in used:
+        label, n = f"{base}_{n}", n + 1
+    return label
+
+
 @router.post("", response_model=EnqueueResult, status_code=status.HTTP_202_ACCEPTED)
 def enqueue_archives(
     body: ArchiveCreate,
@@ -42,10 +67,16 @@ def enqueue_archives(
     pipeline: Pipeline = Depends(get_pipeline),
     settings: Settings = Depends(get_settings),
 ) -> EnqueueResult:
-    """Dodaje archiwa ZIP do kolejki przetwarzania."""
+    """Dodaje archiwa ZIP do kolejki. Przetwarzane są po kolei, w kolejności dodania.
+
+    Wyniki każdego archiwum trafiają do folderu pomocniczego (`output_dir`, domyślnie
+    <katalog ZIP-a>/PhotoAI): Oczekujace, Zdjecia, Kosz, Powtorzenia, Nieczytelne, Posortowane.
+    """
     queued: list[Archive] = []
     rejected: list[RejectedPath] = []
     seen: set[str] = set()
+    labels: set[tuple[str, str]] = set()
+    checked_outputs: dict[str, str | None] = {}
     for raw in body.paths:
         path, reason = _validate_zip(raw, settings)
         if path is None:
@@ -57,8 +88,21 @@ def enqueue_archives(
             state = f" (status {existing.status.value}, id {existing.id})" if existing else ""
             rejected.append(RejectedPath(path=raw, reason=f"Archiwum jest już zarejestrowane{state}"))
             continue
+        output = (
+            Path(body.output_dir).expanduser().resolve()
+            if body.output_dir
+            else path.parent / settings.helper_dir_name
+        )
+        out_key = str(output)
+        if out_key not in checked_outputs:
+            checked_outputs[out_key] = _prepare_output_dir(output, settings)
+        if checked_outputs[out_key]:
+            rejected.append(RejectedPath(path=raw, reason=checked_outputs[out_key]))
+            continue
         seen.add(key)
-        archive = Archive(path=key, status=ArchiveStatus.PENDING)
+        label = _unique_label(session, out_key, path, labels)
+        labels.add((out_key, label))
+        archive = Archive(path=key, output_dir=out_key, label=label, status=ArchiveStatus.PENDING)
         session.add(archive)
         queued.append(archive)
     session.commit()
@@ -114,3 +158,13 @@ def retry_archive(
     session.commit()
     pipeline.notify("ingest")
     return archive
+
+
+@router.delete("/{archive_id}", status_code=status.HTTP_204_NO_CONTENT)
+def remove_from_queue(archive_id: int, session: Session = Depends(get_session)) -> None:
+    """Usuwa z kolejki archiwum, którego przetwarzanie jeszcze się nie zaczęło."""
+    archive = _get_or_404(session, archive_id)
+    if archive.status != ArchiveStatus.PENDING:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Z kolejki można usunąć tylko archiwum, które jeszcze czeka")
+    session.delete(archive)
+    session.commit()

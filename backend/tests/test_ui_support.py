@@ -54,25 +54,48 @@ def test_photos_sorted_by_exif_date(client, tmp_path):
     assert Path(items[0]["path_in_archive"]).name == "A.jpg"  # jedyne z datą EXIF -> pierwsze
 
 
-def test_import_dirs_listing_and_restriction(settings, tmp_path):
-    imports = tmp_path / "imports"
-    (imports / "2019").mkdir(parents=True)
-    inside = make_zip(imports / "2019" / "wakacje.ZIP", {"a.jpg": image_bytes(smooth_image(1))})
-    (imports / "notatka.txt").write_text("x")
-    outside = make_zip(tmp_path / "outside.zip", {"a.jpg": b"1"})
+def test_browse_select_and_queue(settings, tmp_path):
+    photos = tmp_path / "zdjecia"
+    (photos / "2019").mkdir(parents=True)
+    w1 = make_zip(photos / "2019" / "wakacje.ZIP", {"a.jpg": image_bytes(smooth_image(1))})
+    make_zip(photos / "2019" / "telefon.zip", {"b.jpg": image_bytes(smooth_image(2))})
+    (photos / "2019" / "notatka.txt").write_text("x")
+    outside = tmp_path.parent / f"{tmp_path.name}_poza.zip"
+    make_zip(outside, {"a.jpg": b"1"})
 
-    with make_client(replace(settings, import_dirs=(imports.resolve(),))) as c:
-        listing = c.get("/api/imports").json()
-        assert [i["name"] for i in listing["items"]] == ["2019/wakacje.ZIP"]
-        assert listing["items"][0]["archive_id"] is None
+    with make_client(replace(settings, browse_roots=(photos.resolve(),))) as c:
+        top = c.get("/api/browse").json()
+        assert top["path"] is None and top["dirs"][0]["path"] == str(photos.resolve())
 
-        body = c.post("/api/archives", json={"paths": [str(outside), str(tmp_path / "nie-ma.zip")]}).json()
-        assert body["queued"] == []
-        assert all("poza katalogami importu" in r["reason"] for r in body["rejected"])
+        root = c.get("/api/browse", params={"path": str(photos)}).json()
+        assert [d["name"] for d in root["dirs"]] == ["2019"] and root["zips"] == []
+        assert root["parent"] is None  # wyżej niż katalog startowy nie wolno
+        assert [z["name"] for z in c.get("/api/browse", params={"path": str(photos), "recursive": True}).json()["zips"]] == [
+            "2019/telefon.zip",
+            "2019/wakacje.ZIP",
+        ]
 
-        _import_all(c, inside)
-        item = c.get("/api/imports").json()["items"][0]
-        assert item["archive_status"] == "DONE"
+        folder = c.get("/api/browse", params={"path": str(photos / "2019")}).json()
+        assert [z["name"] for z in folder["zips"]] == ["telefon.zip", "wakacje.ZIP"]
+        assert folder["helper_dir"] == str((photos / "2019" / "PhotoAI").resolve())
+
+        assert c.get("/api/browse", params={"path": str(tmp_path)}).status_code == 403
+        body = c.post("/api/archives", json={"paths": [str(outside)]}).json()
+        assert "poza dozwolonymi" in body["rejected"][0]["reason"]
+
+        # kolejka: zaznaczone ZIP-y, przetwarzane po kolei; czekające można wyjąć z kolejki
+        c.post("/api/pipeline/pause")
+        queued = c.post("/api/archives", json={"paths": [z["path"] for z in folder["zips"]]}).json()["queued"]
+        assert [q["label"] for q in queued] == ["telefon", "wakacje"]
+        assert all(q["output_dir"] == folder["helper_dir"] for q in queued)
+        assert c.delete(f"/api/archives/{queued[0]['id']}").status_code == 204
+        c.post("/api/pipeline/resume")
+        wait_for_archives(c, [queued[1]["id"]])
+        assert c.delete(f"/api/archives/{queued[1]['id']}").status_code == 409
+
+        item = next(z for z in c.get("/api/browse", params={"path": str(photos / "2019")}).json()["zips"] if z["name"] == "wakacje.ZIP")
+        assert item["archive_status"] == "DONE" and item["path"] == str(w1.resolve())
+        assert (photos / "2019" / "PhotoAI" / "Oczekujace" / "wakacje" / "a.jpg").is_file()
 
 
 def test_frontend_served_with_csp(settings, tmp_path):

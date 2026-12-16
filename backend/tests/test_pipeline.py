@@ -65,11 +65,15 @@ def test_full_pipeline(client: TestClient, tmp_path: Path, settings):
     assert p["B.png"]["status"] == "NEW"
     assert p["broken.jpg"]["status"] == "NEW" and p["broken.jpg"]["error"]
 
-    dup_root = settings.duplicates_dir.resolve()
+    # Folder pomocniczy obok ZIP-a: każdy plik w podfolderze zgodnym ze statusem
+    helper = tmp_path.resolve() / "PhotoAI"
+    assert arch1["output_dir"] == str(helper) and arch1["label"] == "2020"
+    assert Path(p["A_copy.jpg"]["current_path"]) == helper / "Powtorzenia" / "2020" / "album" / "A_copy.jpg"
     assert Path(p["A_copy.jpg"]["current_path"]).is_file()
-    assert dup_root in Path(p["A_copy.jpg"]["current_path"]).parents
     assert not Path(p["A_copy.jpg"]["extracted_path"]).exists()
-    assert settings.extracted_dir.resolve() in Path(p["A.jpg"]["current_path"]).parents
+    assert Path(p["A.jpg"]["current_path"]) == helper / "Oczekujace" / "2020" / "album" / "A.jpg"
+    assert Path(p["broken.jpg"]["current_path"]) == helper / "Nieczytelne" / "2020" / "album" / "broken.jpg"
+    dup_root = helper / "Powtorzenia"
 
     # --- archiwum 2: lepsza wersja A przejmuje rolę oryginału ----------------
     a2 = client.post("/api/archives", json={"paths": [str(zip2)]}).json()["queued"][0]["id"]

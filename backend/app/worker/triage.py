@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from ..config import Settings
 from ..models import Category, Photo, PhotoStatus, utcnow
+from ..services.layout import relocate
 from ..services.triage import TRIAGE_PROMPT, TRIAGE_SYSTEM, TriageAnswer
 from ..services.vlm import AIBadResponse, AIUnavailable, VisionClient, encode_image
 from .base import BackgroundStage
@@ -73,6 +74,9 @@ class TriageWorker(BackgroundStage):
                     updated_at=utcnow(),
                 )
             ).rowcount
+            if updated:
+                photo = s.get(Photo, photo_id)
+                relocate(photo, photo.archive, self.settings)  # -> Zdjecia/ albo Kosz/<kategoria>/
             s.commit()
         return bool(updated)
 
