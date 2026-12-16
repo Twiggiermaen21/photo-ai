@@ -18,7 +18,13 @@ RUN pip install --upgrade pip wheel setuptools \
  # insightface ciągnie pełne opencv-python (wymaga libGL) – zostawiamy wersję headless
  && if pip show opencv-python >/dev/null 2>&1; then \
       pip uninstall -y opencv-python opencv-python-headless && pip install opencv-python-headless; \
-    fi
+    fi \
+ # insightface ciągnie też CPU-owy onnxruntime, który nadpisuje pliki onnxruntime-gpu
+ # (oba to moduł "onnxruntime") – zostawiamy tylko pakiet z ORT_PACKAGE.
+ && case "${ORT_PACKAGE}" in onnxruntime-gpu*) \
+      pip uninstall -y onnxruntime onnxruntime-gpu && pip install --no-deps --force-reinstall onnxruntime-gpu;; \
+    esac \
+ && python -c "import onnxruntime as o; print('ONNX Runtime', o.__version__, o.get_available_providers())"
 
 FROM python:3.12-slim
 RUN apt-get update \
