@@ -16,6 +16,8 @@ import type {
   PrintRequest,
   Video,
   VideoFilter,
+  LibrarySummary,
+  LibraryDeleteResult,
   VideoSummary,
   AITarget,
   ConnectionResult,
@@ -93,7 +95,7 @@ async function json<T>(path: string, init?: RequestInit): Promise<T> {
   return (await send(path, init)).json() as Promise<T>;
 }
 
-function query(params: Record<string, string | number | readonly string[] | null | undefined>): string {
+function query(params: Record<string, string | number | boolean | readonly string[] | null | undefined>): string {
   const q = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) {
     if (Array.isArray(v)) v.forEach((item) => q.append(k, item));
@@ -120,7 +122,9 @@ export const api = {
     status?: PhotoStatus | readonly PhotoStatus[] | null;
     archive_id?: number | null;
     person_id?: number | null;
-    sort?: "added" | "taken";
+    year?: number | null;
+    undated?: boolean | null;
+    sort?: "added" | "taken" | "taken_desc";
     limit: number;
     offset: number;
   }) => json<Page<Photo>>(`/api/photos${query(p)}`),
@@ -156,6 +160,9 @@ export const api = {
   videoSummary: () => json<VideoSummary>("/api/videos/summary"),
   videos: (p: { filter: VideoFilter; limit: number; offset: number }) => json<Page<Video>>(`/api/videos${query(p)}`),
   rescanVideos: () => json<{ queued: number }>("/api/videos/rescan", { method: "POST" }),
+  library: () => json<LibrarySummary>("/api/library"),
+  deleteFromLibrary: (ids: number[]) =>
+    json<LibraryDeleteResult>("/api/library/delete", { method: "POST", body: JSON.stringify({ ids, confirm: true }) }),
   printFormats: () => json<PrintFormat[]>("/api/print/formats"),
   /** PDF z kartkami A4; nazwa pliku z nagłówka Content-Disposition. */
   printPdf: async (body: PrintRequest) => {

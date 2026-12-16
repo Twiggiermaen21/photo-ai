@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 
 /** Odpytuje `load` co `intervalMs` (wstrzymane, gdy karta jest w tle). */
 export function usePolling<T>(load: () => Promise<T>, intervalMs: number) {
@@ -71,4 +71,19 @@ export function useHashRoute<R extends string>(routes: readonly R[], fallback: R
     window.location.hash = `/${r}`;
   }, []);
   return [route, navigate];
+}
+
+/** Powiadomienia nad przyklejonym dolnym paskiem (np. „Usuń zaznaczone”), żeby go nie zasłaniały. */
+export function useToastsAbove(bar: RefObject<HTMLElement | null>, active: boolean) {
+  useEffect(() => {
+    const el = bar.current;
+    if (!active || !el) return;
+    const root = document.documentElement.style;
+    const observer = new ResizeObserver(() => root.setProperty("--toast-bottom", `${el.offsetHeight + 12}px`));
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+      root.removeProperty("--toast-bottom");
+    };
+  }, [bar, active]);
 }

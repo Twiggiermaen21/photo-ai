@@ -2,17 +2,15 @@
 from __future__ import annotations
 
 import logging
-from pathlib import Path
-
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from ..config import Settings
-from ..models import Category, Photo, PhotoStatus, utcnow
+from ..models import Category, Photo, PhotoStatus
 from ..schemas import PhotoOut, PhotoPage, ReviewDelete, ReviewFailure, ReviewFilter, ReviewIds, ReviewResult
 from ..services.layout import relocate
-from ..services.thumbnails import THUMBNAIL_SIZES, thumbnail_path
+from ..services.deletion import delete_photos
 from ..worker.pipeline import Pipeline
 from .deps import get_pipeline, get_session, get_settings
 
@@ -106,29 +104,7 @@ def delete_permanently(
 ):
     """Trwale kasuje pliki z katalogu roboczego. Oryginalne archiwa ZIP pozostają nietknięte."""
     photos = session.scalars(select(Photo).where(Photo.id.in_(body.ids), _deletable())).all()
-    failed: list[ReviewFailure] = []
-    deleted: list[Photo] = []
-    for photo in photos:
-        try:
-            Path(photo.current_path).unlink(missing_ok=True)
-        except OSError as exc:
-            failed.append(ReviewFailure(id=photo.id, reason=f"{type(exc).__name__}: {exc}"))
-            continue
-        photo.status = PhotoStatus.DELETED
-        photo.deleted_at = utcnow()
-        deleted.append(photo)
-    session.commit()
-
-    # Podglądy usuniętych plików też znikają, o ile żadne inne zdjęcie nie ma tej samej treści.
-    for photo in deleted:
-        still_used = session.scalar(
-            select(func.count())
-            .select_from(Photo)
-            .where(Photo.sha256 == photo.sha256, Photo.status != PhotoStatus.DELETED)
-        )
-        if not still_used:
-            for size in THUMBNAIL_SIZES:
-                thumbnail_path(settings.thumbnails_dir, photo.sha256, size).unlink(missing_ok=True)
-
-    log.info("Poczekalnia: usunięto %s plików (%s błędów)", len(deleted), len(failed))
-    return ReviewResult(changed=len(deleted), skipped=len(body.ids) - len(photos), failed=failed)
+    outcome = delete_photos(session, list(photos), settings)
+    failed = [ReviewFailure(id=pid, reason=reason) for pid, reason in outcome.failed]
+    log.info("Poczekalnia: usunięto %s plików (%s błędów)", len(outcome.deleted), len(failed))
+    return ReviewResult(changed=len(outcome.deleted), skipped=len(body.ids) - len(photos), failed=failed)

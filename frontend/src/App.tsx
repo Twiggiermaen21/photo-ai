@@ -8,6 +8,7 @@ import { count, num } from "./lib/format";
 import { useHashRoute, usePolling } from "./lib/hooks";
 import { Cleanup } from "./views/Cleanup";
 import { Extract } from "./views/Extract";
+import { Library } from "./views/Library";
 import { Login } from "./views/Login";
 import { Organize } from "./views/Organize";
 import { PrintSheets } from "./views/PrintSheets";
@@ -15,17 +16,18 @@ import { Recheck } from "./views/Recheck";
 import { Settings } from "./views/Settings";
 import { Videos } from "./views/Videos";
 
-const TABS = ["rozpakowanie", "odsiew", "porzadkowanie", "przeglad", "druk", "filmy", "ustawienia"] as const;
+const TABS = ["rozpakowanie", "odsiew", "porzadkowanie", "przeglad", "druk", "filmy", "biblioteka", "ustawienia"] as const;
 type Tab = (typeof TABS)[number];
 
 const TAB_INFO: Record<Tab, { n?: number; title: string; sub: string }> = {
-  rozpakowanie: { n: 1, title: "Rozpakowanie", sub: "wybór ZIP-ów i kolejka" },
-  odsiew: { n: 2, title: "Odsiew śmieci", sub: "zrzuty, kartki, powtórzenia" },
-  porzadkowanie: { n: 3, title: "Porządkowanie", sub: "miejsca, twarze, daty, foldery" },
-  przeglad: { n: 4, title: "Drugi przegląd", sub: "śmieci, które przeszły odsiew" },
-  druk: { n: 5, title: "Druk", sub: "odbitki 10×15 na kartkach A4" },
-  filmy: { n: 6, title: "Filmy", sub: "z ZIP-ów, wg daty i miejsca" },
-  ustawienia: { title: "Ustawienia", sub: "serwery AI, foldery, progi" },
+  rozpakowanie: { n: 1, title: "Rozpakowanie", sub: "ZIP-y i kolejka" },
+  odsiew: { n: 2, title: "Odsiew śmieci", sub: "zrzuty, kartki, kopie" },
+  porzadkowanie: { n: 3, title: "Porządkowanie", sub: "miejsca, twarze, foldery" },
+  przeglad: { n: 4, title: "Drugi przegląd", sub: "śmieci po odsiewie" },
+  druk: { n: 5, title: "Druk", sub: "odbitki 10×15 na A4" },
+  filmy: { n: 6, title: "Filmy", sub: "wg daty i miejsca" },
+  biblioteka: { n: 7, title: "Biblioteka", sub: "przegląd i usuwanie" },
+  ustawienia: { title: "Ustawienia", sub: "serwery AI, foldery" },
 };
 
 function tabBadge(tab: Tab, stats: Stats | null, pipeline: PipelineState | null): { text: string; alert?: boolean } | null {
@@ -35,7 +37,7 @@ function tabBadge(tab: Tab, stats: Stats | null, pipeline: PipelineState | null)
     if (pipeline?.ingest_progress) return { text: "pracuję" };
     return q ? { text: `${num(q)} w kolejce` } : null;
   }
-  if (tab === "ustawienia" || tab === "druk") return null;
+  if (tab === "ustawienia" || tab === "druk" || tab === "biblioteka") return null;
   if (tab === "filmy") {
     const q = stage("videos")?.queue ?? 0;
     return q ? { text: `${count(q, "archiwum", "archiwa", "archiwów")} do przeszukania` } : null;
@@ -120,7 +122,7 @@ function Workspace({ onLogout }: { onLogout: () => void }) {
                     navigate(t);
                   }}
                   aria-current={active ? "page" : undefined}
-                  className={`group relative flex shrink-0 items-start gap-2 rounded-t-lg px-3 pt-2.5 pb-3.5 transition-colors sm:gap-3 sm:px-4 ${
+                  className={`group relative flex shrink-0 items-start gap-2 rounded-t-lg px-2.5 pt-2.5 pb-3.5 transition-colors sm:gap-2.5 sm:px-3 ${
                     info.n === undefined ? "ml-auto" : ""
                   } ${active ? "text-ink" : "text-ink-soft hover:bg-sheet/60 hover:text-ink"}`}
                 >
@@ -129,7 +131,7 @@ function Workspace({ onLogout }: { onLogout: () => void }) {
                   )}
                   <span
                     aria-hidden="true"
-                    className={`absolute inset-x-3 bottom-0 h-[3px] rounded-t-full transition-colors sm:inset-x-4 ${active ? "bg-marker" : "bg-transparent"}`}
+                    className={`absolute inset-x-2.5 bottom-0 h-[3px] rounded-t-full transition-colors sm:inset-x-3 ${active ? "bg-marker" : "bg-transparent"}`}
                   />
                   <span className="flex flex-col">
                     <span className={`font-bold font-stretch-[106%] ${active ? "text-ink" : ""}`}>{info.title}</span>
@@ -164,6 +166,7 @@ function Workspace({ onLogout }: { onLogout: () => void }) {
         {tab === "przeglad" && <Recheck pipeline={pipeline.data} refresh={refresh} />}
         {tab === "druk" && <PrintSheets archives={archives.data ?? []} />}
         {tab === "filmy" && <Videos pipeline={pipeline.data} refresh={refresh} />}
+        {tab === "biblioteka" && <Library openPhoto={setPhotoId} refresh={refresh} />}
         {tab === "ustawienia" && <Settings onSaved={refresh} />}
       </main>
 

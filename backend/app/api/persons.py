@@ -43,6 +43,7 @@ def list_persons(session: Session = Depends(get_session)) -> list[PersonOut]:
             sample_photo_ids=photos[pid][:SAMPLES],
         )
         for pid, p in persons.items()
+        if photos[pid]  # osoba, której wszystkie zdjęcia usunięto, znika z listy
     ]
     return sorted(result, key=lambda r: (-r.photos, r.id))
 

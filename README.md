@@ -2,7 +2,7 @@
 
 Aplikacja do uporządkowania dużego archiwum zdjęć (np. eksportów z Google Photos albo kopii telefonów spakowanych do ZIP-ów). Wszystko działa w Twojej sieci, bez chmury. Program jest lekki i może stać np. na serwerze NAS. Ciężkie modele AI działają na innej maszynie z GPU: modele językowo-wizyjne w LM Studio albo llama-server, a rozpoznawanie twarzy w dołączonym serwerze [face-server/](face-server/) (insightface).
 
-Interfejs ma sześć zakładek, ułożone w kolejności pracy, oraz stronę **Ustawienia**:
+Interfejs ma siedem zakładek, ułożone w kolejności pracy, oraz stronę **Ustawienia**:
 
 1. **Rozpakowanie.** Przeglądasz katalog na serwerze, zaznaczasz archiwa ZIP i dodajesz je do kolejki. Archiwa są rozpakowywane po kolei do folderu wyników z `.env`. Przy rozpakowaniu liczę SHA-256 i pHash, odczytuję EXIF, a identyczne i niemal identyczne zdjęcia odkładam do `Powtorzenia/`.
 2. **Odsiew śmieci.** Szybki model VLM ocenia każde zdjęcie. Zrzuty czatów, zdjęcia kartek, paragonów i pustych stron oraz memy trafiają do `Kosz/`. W poczekalni przeglądasz je razem z powtórzeniami. Pomyłki przywracasz przyciskiem **Zachowaj**, a resztę usuwasz na dobre po potwierdzeniu.
@@ -10,6 +10,7 @@ Interfejs ma sześć zakładek, ułożone w kolejności pracy, oraz stronę **Us
 4. **Drugi przegląd.** Zdjęcia, które przeszły odsiew, przechodzą jeszcze raz przez dokładny model, tym razem ustawiony na wyłapywanie śmieci: białych kartek, pustych ekranów, zrzutów ekranu, czatów z Messengera, dużych napisów i memów. Zdjęcie trafia do `Kosz/` (i znika z `Posortowane/`), gdy model jest pewny co najmniej na `PHOTOAI_RECHECK_MIN_CONFIDENCE` (domyślnie 0,75). Zdjęcia oznaczone **Zachowaj** są pomijane. Znalezione pliki czekają w poczekalni zakładki 2 pod filtrem **Z drugiego przeglądu**; nic nie jest usuwane bez potwierdzenia.
 5. **Druk.** Wybierasz zdjęcia (z filtrem osoby i archiwum) i liczbę odbitek, a program układa je na kartkach A4 do wydruku na zwykłej drukarce: 10 × 15 cm (2 na kartce), 9 × 13 cm (4) albo 13 × 18 cm (2). Zdjęcia są obracane do orientacji odbitki i przycinane do formatu albo zostawiane w całości z białym paskiem. Odbitki stykają się krawędziami, a kreski cięcia leżą na marginesach. Wynikiem jest PDF w dokładnych wymiarach (300 dpi), który drukuje się w skali 100% (nie „Dopasuj do strony”).
 6. **Filmy.** Po rozpakowaniu zdjęć program przeszukuje te same ZIP-y pod kątem filmów (`.mp4`, `.mov`, `.3gp`, `.avi`, `.mkv` i inne) – bez AI. Każdy film trafia raz do `Filmy/Wszystkie/` (identyczne filmy z innych ZIP-ów są pomijane), a potem do `Filmy/Posortowane/Rok/Miesiąc/Miejscowość/` jako dowiązanie twarde. Datę bierze z metadanych iPhone'a, z plików `.json` Google Takeout, z nazwy pliku (`VID_20190712_143300.mp4`, `PXL_…`, `VID-20190712-WA0001.mp4`) albo z nagłówka MP4; miejsce – z GPS w pliku lub w Takeout, przez tę samą offline'ową bazę GeoNames co zdjęcia. Filmy bez daty lądują w `Posortowane/Bez_daty/`. Gdy dysk nie obsługuje dowiązań twardych (pendrive z exFAT/FAT32), film jest przenoszony do `Posortowane/` zamiast kopiowany.
+7. **Biblioteka.** Wszystkie dobre zdjęcia (z filtrem roku i osoby, od najnowszych albo najstarszych). Kliknięcie otwiera zdjęcie na pełnym ekranie. Po włączeniu **Wybieraj do usunięcia** zaznaczasz zdjęcia (także klawiszem X w przeglądarce) i po potwierdzeniu usuwasz je z `Zdjecia/`, `Posortowane/` i folderów osób; znikają też ich podglądy i twarze. Oryginalne ZIP-y zostają bez zmian.
 
 Oryginalne pliki ZIP nigdy nie są zmieniane.
 
@@ -221,12 +222,14 @@ Duplikaty wykrywa SHA-256 (kopie 1:1) oraz odległość Hamminga pHash ≤ `PHOT
 | GET | `/api/videos/summary` | filmy: ile znaleziono, z datą, z miejscem, powtórzenia, foldery, błędy archiwów |
 | GET | `/api/videos?filter=` | lista filmów (`all`, `no_date`, `no_place`, `duplicates`) |
 | POST | `/api/videos/rescan` | przeszukaj wszystkie rozpakowane archiwa jeszcze raz (dochodzą tylko brakujące filmy) |
+| GET | `/api/library` | liczba dobrych zdjęć wg roku |
+| POST | `/api/library/delete` | usuń trwale wybrane dobre zdjęcia (`{"ids": [...], "confirm": true}`) |
 | GET | `/api/print/formats` | rozmiary odbitek i ich układ na kartce A4 (mm) |
 | POST | `/api/print/pdf` | PDF z odbitkami (`items: [{id, copies}]`, `format`: `10x15`/`9x13`/`13x18`, `fit`: `fill`/`fit`, `cut_marks`) |
 | GET | `/api/review?filter=`, `/counts`, `/ids` | poczekalnia (`all`, `SCREENSHOT_CHAT`, `DOCUMENT_NOTE`, `MEME_OTHER`, `DUPLICATE`, `UNREADABLE`, `RECHECK`) |
 | POST | `/api/review/keep` | zachowaj wskazane pliki |
 | POST | `/api/review/delete` | usuń trwale (`{"ids": [...], "confirm": true}`) |
-| GET | `/api/photos?status=&archive_id=&person_id=&sort=` | lista zdjęć (`status` można podać kilka razy) |
+| GET | `/api/photos?status=&archive_id=&person_id=&year=&undated=&sort=` | lista zdjęć (`status` można podać kilka razy, `sort`: `added`, `taken`, `taken_desc`) |
 | GET | `/api/photos/{id}`, `/thumbnail?size=320\|1280` | szczegóły (twarze, duplikaty) i podgląd |
 | GET | `/api/duplicate-groups` | grupy duplikatów |
 | GET / PATCH | `/api/persons`, `/api/persons/{id}` | osoby i zmiana nazwy |
@@ -268,7 +271,7 @@ photo-ai/
 │   ├── services/        rozpakowanie, hashe/EXIF, duplikaty, VLM, twarze, układ folderów
 │   └── worker/          etapy w tle: ingest → triage → analysis, recheck (drugi przegląd), videos (filmy)
 ├── face-server/         serwer twarzy (insightface) dla maszyny z GPU
-├── frontend/src/        React + Vite + Tailwind: App.tsx, views/{Extract,Cleanup,Organize,Recheck,PrintSheets,Videos,Settings}.tsx
+├── frontend/src/        React + Vite + Tailwind: App.tsx, views/{Extract,Cleanup,Organize,Recheck,PrintSheets,Videos,Library,Settings}.tsx
 ├── Dockerfile
 └── docker-compose.yml
 ```

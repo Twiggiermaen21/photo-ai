@@ -352,3 +352,18 @@ class VideoSummary(BaseModel):
     moved: int               # dysk bez dowiązań twardych: film tylko w Posortowane
     folders: list[str]       # foldery Filmy/ (jak na komputerze)
     errors: list[VideoArchiveError]
+
+
+class LibraryYear(BaseModel):
+    year: Optional[int]  # None = zdjęcia bez daty
+    photos: int
+
+
+class LibraryOut(BaseModel):
+    total: int
+    years: list[LibraryYear]
+
+
+class LibraryDeleteResult(ReviewResult):
+    # powtórzenia usuniętych zdjęć zostają w poczekalni (zakładka 2) – UI o nich mówi
+    duplicates_left: int

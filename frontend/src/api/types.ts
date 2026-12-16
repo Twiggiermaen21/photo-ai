@@ -299,3 +299,12 @@ export interface VideoSummary {
   folders: string[];
   errors: { archive_id: number; name: string; error: string }[];
 }
+
+export interface LibrarySummary {
+  total: number;
+  years: { year: number | null; photos: number }[];
+}
+
+export interface LibraryDeleteResult extends ReviewResult {
+  duplicates_left: number;
+}

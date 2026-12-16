@@ -21,7 +21,10 @@ function useBestImage(id: number) {
 export interface ReviewActions {
   selected: Set<number>;
   toggle: (photo: Photo) => void;
-  keep: (photo: Photo) => Promise<void>;
+  /** „Zachowaj” – tylko w poczekalni. */
+  keep?: (photo: Photo) => Promise<void>;
+  /** Nazwa przycisku, którym na koniec usuwa się zaznaczone. */
+  confirmLabel?: string;
 }
 
 interface Props {
@@ -155,7 +158,7 @@ export function Viewer({ items, index, total, onIndex, onClose, onLoadMore, onDe
   }, [photo, comparing, compare]);
 
   const keep = useCallback(async () => {
-    if (!review || !photo || busy) return;
+    if (!review?.keep || !photo || busy) return;
     setBusy(true);
     try {
       await review.keep(photo); // lista się skraca – pod tym samym indeksem pojawia się następne
@@ -180,7 +183,7 @@ export function Viewer({ items, index, total, onIndex, onClose, onLoadMore, onDe
       else if (key === "i" && onDetails && photo) onDetails(photo.id);
       else if (key === "c" && isDuplicate) toggleCompare();
       else if (review && key === "x" && photo) review.toggle(photo);
-      else if (review && key === "z") keep();
+      else if (review?.keep && key === "z") keep();
       else return;
       e.preventDefault();
     };
@@ -295,9 +298,11 @@ export function Viewer({ items, index, total, onIndex, onClose, onLoadMore, onDe
         {review ? (
           <div className="flex flex-wrap items-center gap-2">
             <span className="mr-2 text-sm tabular-nums text-ink/70">do usunięcia: {num(review.selected.size)}</span>
-            <button type="button" disabled={busy} onClick={keep} className="rounded-lg border border-[#9fd6b8]/60 px-3.5 py-1.5 text-sm font-semibold text-[#9fd6b8] hover:bg-[#9fd6b8]/10 disabled:opacity-40">
-              Zachowaj <kbd className="ml-1 text-xs opacity-60">Z</kbd>
-            </button>
+            {review.keep && (
+              <button type="button" disabled={busy} onClick={keep} className="rounded-lg border border-[#9fd6b8]/60 px-3.5 py-1.5 text-sm font-semibold text-[#9fd6b8] hover:bg-[#9fd6b8]/10 disabled:opacity-40">
+                Zachowaj <kbd className="ml-1 text-xs opacity-60">Z</kbd>
+              </button>
+            )}
             <button
               type="button"
               aria-pressed={selected}
@@ -309,9 +314,9 @@ export function Viewer({ items, index, total, onIndex, onClose, onLoadMore, onDe
           </div>
         ) : null}
         <p className="hidden w-full text-xs text-ink/50 lg:block">
-          ← → kolejne zdjęcie, kliknięcie powiększa{review ? ", Z zachowuje, X zaznacza do usunięcia" : ""}
+          ← → kolejne zdjęcie, kliknięcie powiększa{review?.keep ? ", Z zachowuje" : ""}{review ? ", X zaznacza do usunięcia" : ""}
           {isDuplicate ? ", C porównuje" : ""}
-          {onDetails ? ", I szczegóły" : ""}, Esc zamyka.{review ? " Zaznaczone usuwasz po zamknięciu przyciskiem „Zatwierdź i usuń zaznaczone trwale”." : ""}
+          {onDetails ? ", I szczegóły" : ""}, Esc zamyka.{review ? ` Zaznaczone usuwasz po zamknięciu przyciskiem „${review.confirmLabel ?? "Zatwierdź i usuń zaznaczone trwale"}”.` : ""}
         </p>
       </footer>
     </div>

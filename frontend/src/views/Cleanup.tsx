@@ -6,7 +6,7 @@ import { StageCard } from "../components/StageCard";
 import { Viewer } from "../components/Viewer";
 import { Button, Modal, Notice, useToast } from "../components/ui";
 import { CATEGORY_LABEL, count, fileName, num, reviewNote } from "../lib/format";
-import { usePolling } from "../lib/hooks";
+import { usePolling, useToastsAbove } from "../lib/hooks";
 
 const PAGE = 120;
 
@@ -67,6 +67,8 @@ export function Cleanup({ stats, pipeline, openPhoto, refresh }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [confirming, setConfirming] = useState(false);
+  const barRef = useRef<HTMLDivElement>(null);
+  useToastsAbove(barRef, total > 0);
   const [busy, setBusy] = useState(false);
   const [viewer, setViewer] = useState<number | null>(null);
   const counts = usePolling(api.reviewCounts, 3000);
@@ -313,7 +315,7 @@ export function Cleanup({ stats, pipeline, openPhoto, refresh }: Props) {
       </section>
 
       {total > 0 && (
-        <div className="sticky bottom-0 z-20 -mx-4 border-t border-line bg-table/95 px-4 py-3 backdrop-blur sm:-mx-6 sm:px-6">
+        <div ref={barRef} className="sticky bottom-0 z-20 -mx-4 border-t border-line bg-table/95 px-4 py-3 backdrop-blur sm:-mx-6 sm:px-6">
           <div className="flex flex-wrap items-center gap-2">
             <p className="mr-auto text-sm">
               {selected.size ? (
