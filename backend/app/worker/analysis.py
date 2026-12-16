@@ -24,6 +24,11 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 ANALYSIS_STATUSES = (PhotoStatus.PHOTO, PhotoStatus.KEPT)
+
+
+def faces_pending_filter():
+    """Zdjęcia już przeanalizowane, na których nie szukano twarzy (np. serwer twarzy był wyłączony)."""
+    return (Photo.status == PhotoStatus.ANALYZED, Photo.faces_count.is_(None))
 CLUSTER_EVERY_FACES = 300  # przy długiej kolejce grupuj osoby co tyle nowych twarzy...
 CLUSTER_EVERY_FRACTION = 0.1  # ...ale nie częściej niż co 10% wszystkich (przebieg kosztuje O(n²))
 
@@ -84,6 +89,43 @@ class AnalysisWorker(BackgroundStage):
             ).all()
         return [_Job(r.id, r.current_path, r.path_in_archive, r.gps_latitude, r.gps_longitude) for r in rows]
 
+    def _next_faces_batch(self) -> list[_Job]:
+        limit = max(1, self.settings.faces.concurrency) * 4
+        with self.session_factory() as s:
+            rows = s.execute(
+                select(Photo.id, Photo.current_path, Photo.path_in_archive)
+                .where(*faces_pending_filter())
+                .order_by(Photo.id)
+                .limit(limit)
+            ).all()
+        return [_Job(r.id, r.current_path, r.path_in_archive, None, None) for r in rows]
+
+    def _save_faces(self, job: _Job, faces: list[DetectedFace], error: Optional[str]) -> None:
+        """Same twarze dla zdjęcia już przeanalizowanego – miejsce i sceneria zostają bez zmian."""
+        with self.session_factory() as s:
+            values = {"faces_count": len(faces), "updated_at": utcnow()}
+            if error:
+                values["ai_error"] = error
+            updated = s.execute(
+                update(Photo).where(Photo.id == job.id, *faces_pending_filter()).values(**values)
+            ).rowcount
+            if updated:
+                s.execute(delete(Face).where(Face.photo_id == job.id))
+                for f in faces:
+                    s.add(Face(photo_id=job.id, x1=f.x1, y1=f.y1, x2=f.x2, y2=f.y2, det_score=f.det_score, embedding=to_blob(f.embedding)))
+            s.commit()
+
+    def reset_faces(self) -> int:
+        """„Znajdź twarze od nowa”: wszystkie przeanalizowane zdjęcia wracają do wykrywania twarzy.
+        Dotychczasowe twarze zostają, dopóki zdjęcie nie zostanie sprawdzone ponownie."""
+        with self.session_factory() as s:
+            count = s.execute(
+                update(Photo).where(Photo.status == PhotoStatus.ANALYZED).values(faces_count=None)
+            ).rowcount
+            s.commit()
+        self.notify()
+        return count or 0
+
     def _save(
         self,
         job: _Job,
@@ -134,6 +176,16 @@ class AnalysisWorker(BackgroundStage):
     async def step(self) -> bool:
         batch = await asyncio.to_thread(self._next_batch)
         if not batch:
+            if self.faces is not None and (faces_batch := await asyncio.to_thread(self._next_faces_batch)):
+                results = await asyncio.gather(*(self._faces_only(job) for job in faces_batch), return_exceptions=True)
+                for r in results:
+                    if isinstance(r, BaseException):
+                        raise r
+                total = self.last_cluster.faces if self.last_cluster else 0
+                if self._new_faces >= max(CLUSTER_EVERY_FACES, int(total * CLUSTER_EVERY_FRACTION)):
+                    self.current = "grupowanie osób"
+                    await asyncio.to_thread(self.recluster)
+                return True
             if self._new_faces:
                 await asyncio.to_thread(self.recluster)
             return False
@@ -189,3 +241,19 @@ class AnalysisWorker(BackgroundStage):
 
         await asyncio.to_thread(self._save, job, faces, location, scene, description, error)
         self._new_faces += len(faces or [])
+
+    async def _faces_only(self, job: _Job) -> None:
+        assert self.faces is not None
+        self.current = Path(job.name).name
+        path = Path(job.path)
+        error = None
+        if not path.is_file():
+            faces, error = [], "Brak pliku na dysku"
+        else:
+            try:
+                faces = await self.faces.detect(path)  # AIUnavailable -> etap czeka
+            except FaceImageError as exc:
+                faces, error = [], f"Twarze: {exc}"[:300]
+        await asyncio.to_thread(self._save_faces, job, faces, error)
+        # zdjęcie bez twarzy też liczymy – po ostatnim trzeba przegrupować osoby
+        self._new_faces += max(1, len(faces))

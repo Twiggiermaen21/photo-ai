@@ -207,6 +207,7 @@ Duplikaty wykrywa SHA-256 (kopie 1:1) oraz odległość Hamminga pHash ≤ `PHOT
 | POST | `/api/pipeline/pause`, `/resume` | wstrzymanie i wznowienie (stan przetrwa restart) |
 | POST | `/api/pipeline/retry-failed-triage` | ponów pliki, dla których model zwracał błędny JSON |
 | POST | `/api/pipeline/organize` | utwórz `Posortowane/` |
+| POST | `/api/pipeline/redetect-faces` | wykryj twarze jeszcze raz na przeanalizowanych zdjęciach |
 | POST | `/api/pipeline/recluster` | pogrupuj twarze od nowa |
 | GET | `/api/review?filter=`, `/counts`, `/ids` | poczekalnia (`all`, `SCREENSHOT_CHAT`, `DOCUMENT_NOTE`, `MEME_OTHER`, `DUPLICATE`, `UNREADABLE`) |
 | POST | `/api/review/keep` | zachowaj wskazane pliki |

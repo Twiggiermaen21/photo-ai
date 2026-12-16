@@ -121,6 +121,7 @@ export const api = {
   pause: () => send("/api/pipeline/pause", { method: "POST" }),
   resume: () => send("/api/pipeline/resume", { method: "POST" }),
   organize: () => json<OrganizeResult>("/api/pipeline/organize", { method: "POST" }),
+  redetectFaces: () => json<{ queued: number }>("/api/pipeline/redetect-faces", { method: "POST" }),
   recluster: () => json<{ faces: number; persons: number; unassigned: number }>("/api/pipeline/recluster", { method: "POST" }),
   retryFailedTriage: () => json<{ requeued: number }>("/api/pipeline/retry-failed-triage", { method: "POST" }),
 

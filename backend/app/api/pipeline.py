@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
@@ -19,7 +19,7 @@ from ..schemas import (
     StageOut,
 )
 from ..services.organizer import organize
-from ..worker.analysis import ANALYSIS_STATUSES
+from ..worker.analysis import ANALYSIS_STATUSES, faces_pending_filter
 from ..worker.pipeline import Pipeline
 from ..worker.triage import triage_queue_filter
 from .deps import get_pipeline, get_session, get_settings
@@ -49,7 +49,8 @@ def pipeline_status(
         )
         or 0,
         "triage": _count(session, *triage_queue_filter(), Photo.triage_attempts < settings.triage_max_attempts),
-        "analysis": _count(session, Photo.status.in_(ANALYSIS_STATUSES)),
+        "analysis": _count(session, Photo.status.in_(ANALYSIS_STATUSES))
+        + (_count(session, *faces_pending_filter()) if settings.analysis_enabled and settings.faces_enabled else 0),
     }
     done = {
         "ingest": _count(session, Photo.created_at >= since),
@@ -151,6 +152,14 @@ def organize_photos(
 ) -> OrganizeOut:
     """Układa przeanalizowane zdjęcia w <folder pomocniczy>/Posortowane/Rok/Miesiac/Folder i .../Osoby."""
     return OrganizeOut(**vars(organize(session, settings)))
+
+
+@router.post("/redetect-faces")
+def redetect_faces(pipeline: Pipeline = Depends(get_pipeline), settings: Settings = Depends(get_settings)) -> dict[str, int]:
+    """Wykrywa twarze jeszcze raz na wszystkich przeanalizowanych zdjęciach (miejsce i sceneria zostają)."""
+    if not (settings.analysis_enabled and settings.faces_enabled):
+        raise HTTPException(409, "Rozpoznawanie twarzy jest wyłączone – włącz je w Ustawieniach (Twarze i osoby).")
+    return {"queued": pipeline.analysis.reset_faces()}
 
 
 @router.post("/recluster", response_model=ClusterOut)

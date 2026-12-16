@@ -106,7 +106,7 @@ export function Organize({ stats, pipeline, openPhoto, refresh }: Props) {
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
-  const [working, setWorking] = useState<"organize" | "recluster" | null>(null);
+  const [working, setWorking] = useState<"organize" | "recluster" | "redetect" | null>(null);
   const [result, setResult] = useState<OrganizeResult | null>(null);
   const [viewer, setViewer] = useState<number | null>(null);
   const request = useRef(0);
@@ -173,6 +173,23 @@ export function Organize({ stats, pipeline, openPhoto, refresh }: Props) {
     }
   };
 
+  const redetect = async () => {
+    setWorking("redetect");
+    try {
+      const r = await api.redetectFaces();
+      toast(
+        r.queued
+          ? `Szukam twarzy na ${count(r.queued, "zdjęciu", "zdjęciach", "zdjęciach")}. Miejsca i sceneria zostają bez zmian; postęp widać w kolejce powyżej.`
+          : "Nie ma jeszcze przeanalizowanych zdjęć.",
+      );
+      refresh();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : String(e), "error");
+    } finally {
+      setWorking(null);
+    }
+  };
+
   const personList = persons.data ?? [];
   const activePerson = personList.find((p) => p.id === personId);
 
@@ -191,6 +208,13 @@ export function Organize({ stats, pipeline, openPhoto, refresh }: Props) {
             </Button>
             <Button disabled={!!working || !pipeline?.faces.enabled} onClick={recluster}>
               {working === "recluster" ? "Grupuję…" : "Pogrupuj twarze od nowa"}
+            </Button>
+            <Button
+              disabled={!!working || !pipeline?.faces.enabled}
+              onClick={redetect}
+              title="Wykrywa twarze jeszcze raz na wszystkich przeanalizowanych zdjęciach, np. po włączeniu serwera twarzy albo zmianie progów"
+            >
+              {working === "redetect" ? "Dodaję do kolejki…" : "Znajdź twarze od nowa"}
             </Button>
           </div>
           {result && (

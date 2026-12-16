@@ -35,11 +35,13 @@ class FakeFaces:
         for name in ("anna", "tomek"):
             v = rng.normal(size=512).astype(np.float32)
             self.people[name] = v / np.linalg.norm(v)
+        self.calls = 0
 
     async def close(self) -> None:
         pass
 
     async def detect(self, path: Path) -> list[DetectedFace]:
+        self.calls += 1
         found = []
         for name, emb in self.people.items():
             if name in path.name:
@@ -249,3 +251,40 @@ def test_safe_folder_name():
     assert safe_folder_name("Łódź Kaliska") == "lodz_kaliska"
     assert safe_folder_name("../../etc") == "etc"
     assert safe_folder_name("???") == "inne"
+
+
+def test_faces_found_later_without_asking_vlm_again(settings, tmp_path):
+    """Analiza bez twarzy, potem włączenie serwera twarzy: twarze są doszukiwane same,
+    a model scenerii nie jest pytany drugi raz. „Znajdź twarze od nowa” powtarza wykrywanie."""
+    with FakeVLMServer() as vlm:
+        cfg = replace(ai_settings(settings, vlm.port), faces_enabled=False)
+        engine = FakeFaces()
+        with make_client(cfg, face_engine=engine) as c:
+            aid = c.post("/api/archives", json={"paths": [str(build_zip(tmp_path))]}).json()["queued"][0]["id"]
+            wait_for_archives(c, [aid])
+            wait_idle(c)
+            p = by_name(c)
+            gory = p["anna_tomek_gory.jpg"]
+            assert gory["status"] == "ANALYZED" and gory["faces_count"] is None and gory["location_name"] == "gory"
+            assert c.get("/api/persons").json() == []
+            assert c.post("/api/pipeline/redetect-faces").status_code == 409  # twarze wyłączone
+            scene_calls = sum(1 for r in vlm.state.requests if r["model"] == "fake-model-big")
+
+            assert c.put("/api/settings", json={"changes": {"faces_enabled": True}}).json()["restarted"] == ["analysis"]
+            wait_idle(c)
+            p = by_name(c)
+            assert p["anna_tomek_gory.jpg"]["faces_count"] == 2
+            assert p["anna_tomek_gory.jpg"]["location_name"] == "gory"
+            assert p["tomek_bez_daty.jpg"]["faces_count"] == 1
+            assert sorted(x["photos"] for x in c.get("/api/persons").json()) == [2, 2]
+            assert sum(1 for r in vlm.state.requests if r["model"] == "fake-model-big") == scene_calls
+
+            detected_before = engine.calls
+            queued = c.post("/api/pipeline/redetect-faces").json()["queued"]
+            assert queued == sum(1 for x in p.values() if x["status"] == "ANALYZED")
+            wait_idle(c)
+            p = by_name(c)
+            assert p["anna_tomek_gory.jpg"]["faces_count"] == 2
+            assert sorted(x["photos"] for x in c.get("/api/persons").json()) == [2, 2]
+            assert sum(1 for r in vlm.state.requests if r["model"] == "fake-model-big") == scene_calls
+            assert engine.calls >= detected_before + queued
