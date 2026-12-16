@@ -138,7 +138,7 @@ class StatsOut(BaseModel):
 
 
 class StageOut(BaseModel):
-    name: Literal["ingest", "triage", "analysis"]
+    name: Literal["ingest", "triage", "analysis", "recheck"]
     enabled: bool
     running: bool
     current: Optional[str]          # aktualnie przetwarzany plik
@@ -209,7 +209,7 @@ class PersonUpdate(BaseModel):
     name: Optional[str] = Field(default=None, max_length=80)
 
 
-ReviewFilter = Literal["all", "SCREENSHOT_CHAT", "DOCUMENT_NOTE", "MEME_OTHER", "DUPLICATE", "UNREADABLE"]
+ReviewFilter = Literal["all", "SCREENSHOT_CHAT", "DOCUMENT_NOTE", "MEME_OTHER", "DUPLICATE", "UNREADABLE", "RECHECK"]
 
 
 class ReviewIds(BaseModel):

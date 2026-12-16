@@ -14,6 +14,7 @@ from ..services.vlm import VisionClient
 from .analysis import AnalysisWorker
 from .base import BackgroundStage
 from .ingest import IngestWorker
+from .recheck import RecheckWorker
 from .triage import TriageWorker
 
 log = logging.getLogger(__name__)
@@ -30,20 +31,29 @@ class Pipeline:
         triage_client: Optional[VisionClient] = None,
         analysis_client: Optional[VisionClient] = None,
         face_engine: Optional[FaceDetector] = None,
+        recheck_client: Optional[VisionClient] = None,
     ):
         self.settings = settings
         self.session_factory = session_factory
         self._paused = False
-        self._overrides = {"triage_client": triage_client, "analysis_client": analysis_client, "face_engine": face_engine}
+        self._overrides = {
+            "triage_client": triage_client,
+            "analysis_client": analysis_client,
+            "recheck_client": recheck_client or analysis_client,
+            "face_engine": face_engine,
+        }
         self._reconfigure_lock = asyncio.Lock()
         self.ingest: IngestWorker = self._build("ingest", settings)
         self.triage: TriageWorker = self._build("triage", settings)
         self.analysis: AnalysisWorker = self._build("analysis", settings)
+        self.recheck: RecheckWorker = self._build("recheck", settings)
 
     def _build(self, name: str, settings: Settings):
         o = self._overrides
         if name == "ingest":
             return IngestWorker(settings, self.session_factory, self)
+        if name == "recheck":
+            return RecheckWorker(settings, self.session_factory, self, client=o["recheck_client"])
         if name == "triage":
             return TriageWorker(settings, self.session_factory, self, client=o["triage_client"])
         return AnalysisWorker(
@@ -55,7 +65,7 @@ class Pipeline:
         więc przerwany krok po prostu wykona się jeszcze raz."""
         async with self._reconfigure_lock:
             self.settings = settings
-            for name in ("ingest", "triage", "analysis"):
+            for name in self.stages:
                 stage = self.stages[name]
                 if name not in stages:
                     stage.settings = settings  # bez restartu – etap czyta ustawienia na bieżąco
@@ -68,7 +78,7 @@ class Pipeline:
 
     @property
     def stages(self) -> dict[str, BackgroundStage]:
-        return {"ingest": self.ingest, "triage": self.triage, "analysis": self.analysis}
+        return {"ingest": self.ingest, "triage": self.triage, "analysis": self.analysis, "recheck": self.recheck}
 
     @property
     def paused(self) -> bool:

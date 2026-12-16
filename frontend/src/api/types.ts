@@ -4,8 +4,20 @@ export type ArchiveStatus = "PENDING" | "PROCESSING" | "DONE" | "FAILED";
 export type PhotoStatus = "NEW" | "DUPLICATE" | "TRASH_CANDIDATE" | "PHOTO" | "ANALYZED" | "KEPT" | "DELETED";
 export type DuplicateKind = "EXACT" | "NEAR";
 export type Category = "PHOTO" | "SCREENSHOT_CHAT" | "DOCUMENT_NOTE" | "MEME_OTHER";
-export type ReviewFilter = "all" | "SCREENSHOT_CHAT" | "DOCUMENT_NOTE" | "MEME_OTHER" | "DUPLICATE" | "UNREADABLE";
-export type StageName = "ingest" | "triage" | "analysis";
+export type ReviewFilter = "all" | "SCREENSHOT_CHAT" | "DOCUMENT_NOTE" | "MEME_OTHER" | "DUPLICATE" | "UNREADABLE" | "RECHECK";
+export type StageName = "ingest" | "triage" | "analysis" | "recheck";
+
+export interface RecheckSummary {
+  eligible: number;
+  unchecked: number;
+  pending: number;
+  checked: number;
+  flagged_total: number;
+  flagged_waiting: number;
+  flagged_deleted: number;
+  min_confidence: number;
+  model: string;
+}
 
 export interface Archive {
   id: number;

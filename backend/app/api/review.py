@@ -19,7 +19,7 @@ from .deps import get_pipeline, get_session, get_settings
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/review", tags=["review"])
 
-FILTERS: tuple[str, ...] = ("all", "SCREENSHOT_CHAT", "DOCUMENT_NOTE", "MEME_OTHER", "DUPLICATE", "UNREADABLE")
+FILTERS: tuple[str, ...] = ("all", "SCREENSHOT_CHAT", "DOCUMENT_NOTE", "MEME_OTHER", "DUPLICATE", "UNREADABLE", "RECHECK")
 KEEPABLE = (PhotoStatus.TRASH_CANDIDATE, PhotoStatus.DUPLICATE)
 
 
@@ -34,6 +34,8 @@ def _condition(name: str):
         return Photo.status == PhotoStatus.DUPLICATE
     if name == "UNREADABLE":
         return _unreadable()
+    if name == "RECHECK":  # znalezione w drugim przeglądzie (zakładka 4)
+        return and_(Photo.status == PhotoStatus.TRASH_CANDIDATE, Photo.recheck_flagged.is_(True))
     return and_(Photo.status == PhotoStatus.TRASH_CANDIDATE, Photo.category == Category(name))
 
 

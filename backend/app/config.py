@@ -94,6 +94,10 @@ class Settings:
     face_cluster_min_samples: int = 2
     person_min_photos: int = 2        # osoba dostaje folder w Posortowane/Osoby od tylu zdjęć
 
+    # --- Drugi przegląd ---
+    # Zdjęcie trafia do kosza tylko, gdy model jest co najmniej tak pewny, że to śmieć (0–1).
+    recheck_min_confidence: float = 0.75
+
     # --- Połączenie z AI: ponawianie przy zerwanym LAN ---
     ai_retries: int = 4               # próby jednego żądania (z wykładniczym odstępem)
     ai_retry_base_delay_s: float = 2.0
@@ -236,6 +240,7 @@ def load_settings() -> Settings:
         face_cluster_eps=_env("FACE_CLUSTER_EPS", defaults.face_cluster_eps),
         face_cluster_min_samples=_env("FACE_CLUSTER_MIN_SAMPLES", defaults.face_cluster_min_samples),
         person_min_photos=_env("PERSON_MIN_PHOTOS", defaults.person_min_photos),
+        recheck_min_confidence=_env("RECHECK_MIN_CONFIDENCE", defaults.recheck_min_confidence),
         ai_retries=_env("AI_RETRIES", defaults.ai_retries),
         ai_retry_base_delay_s=_env("AI_RETRY_BASE_DELAY", defaults.ai_retry_base_delay_s),
         ai_offline_cooldown_s=_env("AI_OFFLINE_COOLDOWN", defaults.ai_offline_cooldown_s),

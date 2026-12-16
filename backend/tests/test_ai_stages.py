@@ -142,7 +142,7 @@ def test_full_ai_pipeline(settings, tmp_path):
 
             # --- Poczekalnia ---
             counts = c.get("/api/review/counts").json()
-            assert counts == {"all": 3, "SCREENSHOT_CHAT": 1, "DOCUMENT_NOTE": 1, "MEME_OTHER": 0, "DUPLICATE": 1, "UNREADABLE": 0}
+            assert counts == {"all": 3, "SCREENSHOT_CHAT": 1, "DOCUMENT_NOTE": 1, "MEME_OTHER": 0, "DUPLICATE": 1, "UNREADABLE": 0, "RECHECK": 0}
             assert sorted(c.get("/api/review/ids", params={"filter": "all"}).json()["ids"]) == sorted(
                 [p["czat.png"]["id"], p["czat_kopia.png"]["id"], p["paragon.jpg"]["id"]]
             )
@@ -288,3 +288,74 @@ def test_faces_found_later_without_asking_vlm_again(settings, tmp_path):
             assert sorted(x["photos"] for x in c.get("/api/persons").json()) == [2, 2]
             assert sum(1 for r in vlm.state.requests if r["model"] == "fake-model-big") == scene_calls
             assert engine.calls >= detected_before + queued
+
+
+def _wait_recheck(c, timeout: float = 30.0) -> dict:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        summary = c.get("/api/recheck").json()
+        stage = next(s for s in c.get("/api/pipeline").json()["stages"] if s["name"] == "recheck")
+        if not summary["pending"] and not stage["current"]:
+            return summary
+        time.sleep(0.1)
+    raise AssertionError(f"Drugi przegląd nie skończył: {summary}")
+
+
+def test_recheck_moves_junk_from_good_photos_to_review(settings, tmp_path):
+    """Zakładka 4: dobre zdjęcia jeszcze raz przez model. Śmieć trafia do poczekalni i znika z Posortowane/,
+    zdjęcia zachowane przez użytkownika nie są sprawdzane, próg pewności działa bez restartu."""
+    bright = Image.blend(smooth_image(9, (900, 600)), Image.new("RGB", (900, 600), (190, 245, 190)), 0.85)
+    zip_path = make_zip(
+        tmp_path / "tel.zip",
+        {
+            "las.jpg": image_bytes(tinted(1, "green")),
+            "rzeka.jpg": image_bytes(tinted(5, "green")),
+            "kartka.jpg": image_bytes(bright),
+            "czat.png": image_bytes(tinted(2, "red")),
+        },
+    )
+    with FakeVLMServer() as vlm:
+        cfg = replace(ai_settings(settings, vlm.port), faces_enabled=False)
+        with make_client(cfg) as c:
+            aid = c.post("/api/archives", json={"paths": [str(zip_path)]}).json()["queued"][0]["id"]
+            wait_for_archives(c, [aid])
+            wait_idle(c)
+            p = by_name(c)
+            assert p["kartka.jpg"]["status"] == "ANALYZED"  # pierwszy odsiew przepuścił
+            c.post("/api/review/keep", json={"ids": [p["czat.png"]["id"]]})  # użytkownik uratował
+            wait_idle(c)
+            c.post("/api/pipeline/organize")
+            kartka_sorted = Path(c.get(f"/api/photos/{p['kartka.jpg']['id']}").json()["sorted_path"])
+            assert kartka_sorted.is_file()
+
+            summary = c.get("/api/recheck").json()
+            assert summary["eligible"] == 3 and summary["unchecked"] == 3  # czat zachowany ręcznie – pominięty
+
+            # próg 0.99: model jest pewny na 0.95 -> nic nie trafia do kosza
+            assert c.put("/api/settings", json={"changes": {"recheck_min_confidence": 0.99}}).json()["restarted"] == []
+            assert c.post("/api/recheck/start", json={"only_unchecked": True}).json() == {"queued": 3}
+            summary = _wait_recheck(c)
+            assert summary["checked"] == 3 and summary["flagged_total"] == 0 and summary["unchecked"] == 0
+            assert c.post("/api/recheck/start", json={"only_unchecked": True}).json() == {"queued": 0}
+
+            c.put("/api/settings", json={"changes": {"recheck_min_confidence": 0.75}})
+            assert c.post("/api/recheck/start", json={"only_unchecked": False}).json() == {"queued": 3}
+            summary = _wait_recheck(c)
+            assert summary["flagged_total"] == 1 and summary["flagged_waiting"] == 1 and summary["eligible"] == 2
+
+            kartka = c.get(f"/api/photos/{p['kartka.jpg']['id']}").json()
+            assert kartka["status"] == "TRASH_CANDIDATE" and kartka["category"] == "DOCUMENT_NOTE"
+            assert kartka["category_reason"].startswith("Drugi przegląd")
+            assert "Kosz" in Path(kartka["current_path"]).parts and Path(kartka["current_path"]).is_file()
+            assert kartka["sorted_path"] is None and not kartka_sorted.exists()
+            assert c.get(f"/api/photos/{p['las.jpg']['id']}").json()["status"] == "ANALYZED"
+
+            review = c.get("/api/review", params={"filter": "RECHECK"}).json()
+            assert [x["id"] for x in review["items"]] == [kartka["id"]]
+            assert c.get("/api/review/counts").json()["RECHECK"] == 1
+
+            # „Zachowaj” – zdjęcie wraca i więcej nie jest sprawdzane
+            c.post("/api/review/keep", json={"ids": [kartka["id"]]})
+            wait_idle(c)
+            assert c.post("/api/recheck/start", json={"only_unchecked": False}).json() == {"queued": 2}
+            assert c.post("/api/recheck/stop").json()["cancelled"] <= 2

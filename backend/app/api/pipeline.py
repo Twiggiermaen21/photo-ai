@@ -21,6 +21,7 @@ from ..schemas import (
 from ..services.organizer import organize
 from ..worker.analysis import ANALYSIS_STATUSES, faces_pending_filter
 from ..worker.pipeline import Pipeline
+from ..worker.recheck import recheck_queue_filter
 from ..worker.triage import triage_queue_filter
 from .deps import get_pipeline, get_session, get_settings
 
@@ -51,11 +52,13 @@ def pipeline_status(
         "triage": _count(session, *triage_queue_filter(), Photo.triage_attempts < settings.triage_max_attempts),
         "analysis": _count(session, Photo.status.in_(ANALYSIS_STATUSES))
         + (_count(session, *faces_pending_filter()) if settings.analysis_enabled and settings.faces_enabled else 0),
+        "recheck": _count(session, *recheck_queue_filter()),
     }
     done = {
         "ingest": _count(session, Photo.created_at >= since),
         "triage": _count(session, Photo.triaged_at >= since),
         "analysis": _count(session, Photo.analyzed_at >= since),
+        "recheck": _count(session, Photo.rechecked_at >= since),
     }
     stages = []
     for name, stage in pipeline.stages.items():

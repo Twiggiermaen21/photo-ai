@@ -17,7 +17,17 @@ const FILTERS: { key: ReviewFilter; label: string }[] = [
   { key: "MEME_OTHER", label: "Memy i grafiki" },
   { key: "DUPLICATE", label: "Powtórzenia" },
   { key: "UNREADABLE", label: "Nieczytelne" },
+  { key: "RECHECK", label: "Z drugiego przeglądu" },
 ];
+
+/** Zakładka 4 otwiera poczekalnię od razu z filtrem „Z drugiego przeglądu”. */
+export const REVIEW_FILTER_KEY = "photo-ai.reviewFilter";
+
+function initialFilter(): ReviewFilter {
+  const saved = sessionStorage.getItem(REVIEW_FILTER_KEY);
+  sessionStorage.removeItem(REVIEW_FILTER_KEY);
+  return FILTERS.some((f) => f.key === saved) ? (saved as ReviewFilter) : "all";
+}
 
 function caption(p: Photo) {
   const why =
@@ -50,7 +60,7 @@ interface Props {
 /** Zakładka 2: model odsiewa zrzuty, kartki i memy; użytkownik decyduje, co usunąć na dobre. */
 export function Cleanup({ stats, pipeline, openPhoto, refresh }: Props) {
   const toast = useToast();
-  const [filter, setFilter] = useState<ReviewFilter>("all");
+  const [filter, setFilter] = useState<ReviewFilter>(initialFilter);
   const [items, setItems] = useState<Photo[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);

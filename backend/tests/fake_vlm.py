@@ -58,6 +58,9 @@ def create_fake_app(state: FakeVLMState) -> FastAPI:
             content = "Nie wiem, co to jest."
         elif schema_name == "scene":
             content = '<think>analiza</think>```json\n{"folder_name": "gory", "description": "szczyty w chmurach"}\n```'
+        elif schema_name == "recheck" and category == "PHOTO" and sum(ImageStat.Stat(img.convert("L")).mean) > 170:
+            # drugi przegląd: bardzo jasne „zdjęcie”, które odsiew przepuścił -> biała kartka
+            content = '{"category": "DOCUMENT_NOTE", "confidence": 0.95, "reason": "biała kartka"}'
         else:
             content = f'{{"category": "{category}", "confidence": 0.9, "reason": "test"}}'
         return {

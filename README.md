@@ -2,11 +2,12 @@
 
 Aplikacja do uporządkowania dużego archiwum zdjęć (np. eksportów z Google Photos albo kopii telefonów spakowanych do ZIP-ów). Wszystko działa w Twojej sieci, bez chmury. Program jest lekki i może stać np. na serwerze NAS. Ciężkie modele AI działają na innej maszynie z GPU: modele językowo-wizyjne w LM Studio albo llama-server, a rozpoznawanie twarzy w dołączonym serwerze [face-server/](face-server/) (insightface).
 
-Interfejs ma trzy zakładki, ułożone w kolejności pracy, oraz stronę **Ustawienia**:
+Interfejs ma cztery zakładki, ułożone w kolejności pracy, oraz stronę **Ustawienia**:
 
 1. **Rozpakowanie.** Przeglądasz katalog na serwerze, zaznaczasz archiwa ZIP i dodajesz je do kolejki. Archiwa są rozpakowywane po kolei do folderu wyników z `.env`. Przy rozpakowaniu liczę SHA-256 i pHash, odczytuję EXIF, a identyczne i niemal identyczne zdjęcia odkładam do `Powtorzenia/`.
 2. **Odsiew śmieci.** Szybki model VLM ocenia każde zdjęcie. Zrzuty czatów, zdjęcia kartek, paragonów i pustych stron oraz memy trafiają do `Kosz/`. W poczekalni przeglądasz je razem z powtórzeniami. Pomyłki przywracasz przyciskiem **Zachowaj**, a resztę usuwasz na dobre po potwierdzeniu.
 3. **Porządkowanie.** Dla czystych zdjęć odczytuję datę z EXIF i miejsce z GPS (offline, GeoNames), a gdy zdjęcie nie ma GPS, dokładny model nazywa scenerię. Twarze wykrywa serwer twarzy na maszynie z GPU, a program grupuje je w osoby (DBSCAN). Przycisk **Utwórz foldery** układa zdjęcia w `Posortowane/Rok/Miesiąc/Miejsce_lub_sceneria/` oraz `Posortowane/Osoby/Osoba_N/`.
+4. **Drugi przegląd.** Zdjęcia, które przeszły odsiew, przechodzą jeszcze raz przez dokładny model, tym razem ustawiony na wyłapywanie śmieci: białych kartek, pustych ekranów, zrzutów ekranu, czatów z Messengera, dużych napisów i memów. Zdjęcie trafia do `Kosz/` (i znika z `Posortowane/`), gdy model jest pewny co najmniej na `PHOTOAI_RECHECK_MIN_CONFIDENCE` (domyślnie 0,75). Zdjęcia oznaczone **Zachowaj** są pomijane. Znalezione pliki czekają w poczekalni zakładki 2 pod filtrem **Z drugiego przeglądu**; nic nie jest usuwane bez potwierdzenia.
 
 Oryginalne pliki ZIP nigdy nie są zmieniane.
 
@@ -122,6 +123,7 @@ Oba modele to dowolne modele wizyjne udostępniane przez API zgodne z OpenAI (`/
 | `PHOTOAI_TRIAGE_CONCURRENCY`, `PHOTOAI_ANALYSIS_CONCURRENCY` | równoległe żądania | `2`, `1` |
 | `PHOTOAI_TRIAGE_MAX_SIDE`, `PHOTOAI_ANALYSIS_MAX_SIDE` | dłuższy bok obrazu wysyłanego do modelu | `768`, `1024` |
 | `PHOTOAI_TRIAGE_ENABLED`, `PHOTOAI_ANALYSIS_ENABLED`, `PHOTOAI_FACES_ENABLED` | wyłączenie etapu | `true` |
+| `PHOTOAI_RECHECK_MIN_CONFIDENCE` | zakładka 4: minimalna pewność modelu, żeby przenieść zdjęcie do kosza | `0.75` |
 
 - Obrazy są zmniejszane w pamięci, a pliki na dysku zostają nietknięte.
 - Odpowiedź jest wymuszana jako JSON przez `response_format` z `json_schema`. Gdy serwer tego nie obsługuje, aplikacja przełącza się na sam prompt i parsuje odpowiedź.
@@ -209,7 +211,10 @@ Duplikaty wykrywa SHA-256 (kopie 1:1) oraz odległość Hamminga pHash ≤ `PHOT
 | POST | `/api/pipeline/organize` | utwórz `Posortowane/` |
 | POST | `/api/pipeline/redetect-faces` | wykryj twarze jeszcze raz na przeanalizowanych zdjęciach |
 | POST | `/api/pipeline/recluster` | pogrupuj twarze od nowa |
-| GET | `/api/review?filter=`, `/counts`, `/ids` | poczekalnia (`all`, `SCREENSHOT_CHAT`, `DOCUMENT_NOTE`, `MEME_OTHER`, `DUPLICATE`, `UNREADABLE`) |
+| GET | `/api/recheck` | stan drugiego przeglądu: ile sprawdzono, ile znaleziono śmieci |
+| POST | `/api/recheck/start` | sprawdź dobre zdjęcia (`{"only_unchecked": true}` – tylko niesprawdzone) |
+| POST | `/api/recheck/stop` | wyczyść kolejkę drugiego przeglądu |
+| GET | `/api/review?filter=`, `/counts`, `/ids` | poczekalnia (`all`, `SCREENSHOT_CHAT`, `DOCUMENT_NOTE`, `MEME_OTHER`, `DUPLICATE`, `UNREADABLE`, `RECHECK`) |
 | POST | `/api/review/keep` | zachowaj wskazane pliki |
 | POST | `/api/review/delete` | usuń trwale (`{"ids": [...], "confirm": true}`) |
 | GET | `/api/photos?status=&archive_id=&person_id=&sort=` | lista zdjęć |
@@ -252,9 +257,9 @@ photo-ai/
 │   ├── models.py        tabele: archives, photos, persons, faces, app_state, settings
 │   ├── api/             endpointy REST
 │   ├── services/        rozpakowanie, hashe/EXIF, duplikaty, VLM, twarze, układ folderów
-│   └── worker/          etapy w tle: ingest → triage → analysis
+│   └── worker/          etapy w tle: ingest → triage → analysis, recheck (drugi przegląd)
 ├── face-server/         serwer twarzy (insightface) dla maszyny z GPU
-├── frontend/src/        React + Vite + Tailwind: App.tsx, views/{Extract,Cleanup,Organize,Settings}.tsx
+├── frontend/src/        React + Vite + Tailwind: App.tsx, views/{Extract,Cleanup,Organize,Recheck,Settings}.tsx
 ├── Dockerfile
 └── docker-compose.yml
 ```

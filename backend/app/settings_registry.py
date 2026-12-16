@@ -45,12 +45,14 @@ class Field:
 # Rozpakowanie czyta ustawienia przy każdym archiwum, więc nie trzeba go restartować
 # (restart przerwałby rozpakowywanie). Restart dotyczy tylko etapów z klientami AI.
 TRI, ANA = frozenset({"triage"}), frozenset({"analysis"})
-AI = TRI | ANA
+ANA_REC = ANA | {"recheck"}  # drugi przegląd korzysta z tego samego modelu co sceneria
+AI = TRI | ANA_REC
 
 GROUPS = (
     ("files", "Pliki i rozpakowanie", "Zakładka 1: skąd brać archiwa ZIP i gdzie je rozpakowywać."),
     ("triage", "Odsiew śmieci", "Zakładka 2: szybki model VLM w LM Studio / llama-server."),
     ("analysis", "Miejsca i sceneria", "Zakładka 3: dokładny model VLM nazywa scenerię zdjęć bez GPS."),
+    ("recheck", "Drugi przegląd", "Zakładka 4: dobre zdjęcia jeszcze raz przez model od scenerii, nastawiony na śmieci."),
     ("faces", "Twarze i osoby", "Zakładka 3: serwer twarzy (face-server) i grupowanie twarzy w osoby."),
     ("network", "Połączenie z serwerami AI", "Ponawianie, gdy sieć albo serwer AI chwilowo nie odpowiada."),
 )
@@ -112,7 +114,11 @@ FIELDS: tuple[Field, ...] = (
     # --- Sceneria ---
     Field("analysis_enabled", ("PHOTOAI_ANALYSIS_ENABLED",), "Analiza włączona", "analysis", "bool",
           "Wyłączenie zatrzymuje cały etap 3: miejsca, sceneria i twarze.", stages=ANA),
-    *_endpoint_fields("analysis", "analysis", ANA, "dokładnym modelem"),
+    *_endpoint_fields("analysis", "analysis", ANA_REC, "dokładnym modelem"),
+    # --- Drugi przegląd ---
+    Field("recheck_min_confidence", ("PHOTOAI_RECHECK_MIN_CONFIDENCE",), "Pewność potrzebna do kosza", "recheck", "float",
+          "Zdjęcie trafia do kosza tylko, gdy model jest co najmniej tak pewny, że to śmieć (0–1). "
+          "Większa wartość = mniej pomyłek, ale część śmieci zostanie.", min=0.3, max=1),
     # --- Twarze ---
     Field("faces_enabled", ("PHOTOAI_FACES_ENABLED",), "Rozpoznawanie twarzy włączone", "faces", "bool", stages=ANA),
     *_endpoint_fields("faces", "faces", ANA, "serwerem twarzy", faces=True),

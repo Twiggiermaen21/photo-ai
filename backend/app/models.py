@@ -136,6 +136,11 @@ class Photo(Base):
     faces_count: Mapped[Optional[int]]
     analyzed_at: Mapped[Optional[datetime]] = mapped_column(index=True)
 
+    # Drugi przegląd (zakładka 4): dobre zdjęcia jeszcze raz przez model, nastawiony na śmieci
+    recheck_state: Mapped[Optional[str]] = mapped_column(String(10), index=True)  # PENDING | DONE
+    rechecked_at: Mapped[Optional[datetime]] = mapped_column(index=True)
+    recheck_flagged: Mapped[bool] = mapped_column(default=False, server_default="0")
+
     # Poczekalnia i segregacja
     kept_by_user: Mapped[bool] = mapped_column(default=False, server_default="0")
     deleted_at: Mapped[Optional[datetime]]

@@ -11,6 +11,7 @@ import type {
   PipelineState,
   ReviewFilter,
   ReviewResult,
+  RecheckSummary,
   AITarget,
   ConnectionResult,
   SettingValue,
@@ -135,6 +136,10 @@ export const api = {
   persons: () => json<Person[]>("/api/persons"),
   renamePerson: (id: number, name: string) =>
     json<Person>(`/api/persons/${id}`, { method: "PATCH", body: JSON.stringify({ name }) }),
+  recheck: () => json<RecheckSummary>("/api/recheck"),
+  startRecheck: (only_unchecked: boolean) =>
+    json<{ queued: number }>("/api/recheck/start", { method: "POST", body: JSON.stringify({ only_unchecked }) }),
+  stopRecheck: () => json<{ cancelled: number }>("/api/recheck/stop", { method: "POST" }),
   settings: () => json<SettingsData>("/api/settings"),
   saveSettings: (changes: Record<string, SettingValue>, reset: string[]) =>
     json<SettingsData>("/api/settings", { method: "PUT", body: JSON.stringify({ changes, reset }) }),

@@ -10,15 +10,17 @@ import { Cleanup } from "./views/Cleanup";
 import { Extract } from "./views/Extract";
 import { Login } from "./views/Login";
 import { Organize } from "./views/Organize";
+import { Recheck } from "./views/Recheck";
 import { Settings } from "./views/Settings";
 
-const TABS = ["rozpakowanie", "odsiew", "porzadkowanie", "ustawienia"] as const;
+const TABS = ["rozpakowanie", "odsiew", "porzadkowanie", "przeglad", "ustawienia"] as const;
 type Tab = (typeof TABS)[number];
 
 const TAB_INFO: Record<Tab, { n?: number; title: string; sub: string }> = {
   rozpakowanie: { n: 1, title: "Rozpakowanie", sub: "wybór ZIP-ów i kolejka" },
   odsiew: { n: 2, title: "Odsiew śmieci", sub: "zrzuty, kartki, powtórzenia" },
   porzadkowanie: { n: 3, title: "Porządkowanie", sub: "miejsca, twarze, daty, foldery" },
+  przeglad: { n: 4, title: "Drugi przegląd", sub: "śmieci, które przeszły odsiew" },
   ustawienia: { title: "Ustawienia", sub: "serwery AI, foldery, progi" },
 };
 
@@ -30,6 +32,10 @@ function tabBadge(tab: Tab, stats: Stats | null, pipeline: PipelineState | null)
     return q ? { text: `${num(q)} w kolejce` } : null;
   }
   if (tab === "ustawienia") return null;
+  if (tab === "przeglad") {
+    const q = stage("recheck")?.queue ?? 0;
+    return q ? { text: `${num(q)} w kolejce` } : null;
+  }
   if (tab === "odsiew") {
     const waiting = stats ? stats.photos_by_status.TRASH_CANDIDATE + stats.photos_by_status.DUPLICATE + stats.unreadable : 0;
     return waiting ? { text: `${num(waiting)} do decyzji`, alert: true } : null;
@@ -147,6 +153,7 @@ function Workspace({ onLogout }: { onLogout: () => void }) {
         )}
         {tab === "odsiew" && <Cleanup {...viewProps} />}
         {tab === "porzadkowanie" && <Organize {...viewProps} />}
+        {tab === "przeglad" && <Recheck pipeline={pipeline.data} refresh={refresh} />}
         {tab === "ustawienia" && <Settings onSaved={refresh} />}
       </main>
 
