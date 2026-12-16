@@ -6,6 +6,8 @@ import time
 from dataclasses import replace
 from pathlib import Path
 
+from sqlalchemy import select
+
 from app.config import AIEndpoint
 
 from .conftest import image_bytes, make_client, make_zip, wait_for_archives
@@ -187,51 +189,110 @@ def test_connection_check_faces(client):
         assert saved["ok"] is False
 
 
-def test_docker_host_paths_are_mapped(client, tmp_path, monkeypatch):
-    """W Dockerze ścieżka z komputera (PHOTOS_DIR/...) zamienia się na ścieżkę w kontenerze."""
-    from app import settings_registry as reg
+def _fake_docker(monkeypatch, tmp_path: Path, output_host: str) -> tuple[Path, Path]:
+    """Udaje kontener: /host/media i /host/home z komputera oraz OUTPUT_DIR jako mnt_wyniki."""
+    from app import docker_paths
 
-    mount_photos, mount_out = tmp_path / "mnt_zdjecia", tmp_path / "mnt_wyniki"
-    (mount_photos / "Telefon").mkdir(parents=True)
-    mount_out.mkdir()
-    monkeypatch.setattr(reg, "DOCKER_MOUNTS", (("PHOTOS_DIR", str(mount_photos)), ("OUTPUT_DIR", str(mount_out))))
-    monkeypatch.setenv("PHOTOS_DIR", "/home/ja/Zdjecia")
-    monkeypatch.setenv("OUTPUT_DIR", "/home/ja/Wyniki/")
+    prefix, out = tmp_path / "host", tmp_path / "mnt_wyniki"
+    (prefix / "media").mkdir(parents=True)
+    (prefix / "home").mkdir()
+    out.mkdir()
+    monkeypatch.setattr(docker_paths, "HOST_PREFIX", str(prefix))
+    monkeypatch.setattr(docker_paths, "OUTPUT_MOUNT", ("OUTPUT_DIR", str(out)))
+    monkeypatch.setenv("OUTPUT_DIR", output_host)
+    return prefix, out
+
+
+def test_split_paths_accepts_commas_semicolons_and_lines():
+    from app.docker_paths import split_paths
+
+    assert split_paths('"/media/ja/NOSNIK USB/google driv", /home/ja/Pobrane ;/mnt/dysk\n\n /srv/x ,') == [
+        "/media/ja/NOSNIK USB/google driv", "/home/ja/Pobrane", "/mnt/dysk", "/srv/x",
+    ]
+    assert split_paths("  ") == []
+
+
+def test_docker_host_paths_are_mapped(client, tmp_path, monkeypatch):
+    """W Dockerze ścieżka z komputera (/home/..., /media/...) zamienia się na ścieżkę w kontenerze."""
+    prefix, out = _fake_docker(monkeypatch, tmp_path, "/home/ja/Wyniki/")
+    (prefix / "home" / "ja" / "Zdjecia" / "Telefon").mkdir(parents=True)
+    (prefix / "media" / "ja" / "USB").mkdir(parents=True)
 
     r = client.put("/api/settings", json={"changes": {
-        "browse_roots": "/home/ja/Zdjecia/Telefon",
+        "browse_roots": "/home/ja/Zdjecia/Telefon, /media/ja/USB",
         "output_dir": "/home/ja/Wyniki/2024",
     }})
     assert r.status_code == 200, r.text
     f = {x["key"]: x for x in r.json()["fields"]}
-    assert f["browse_roots"]["value"] == [str((mount_photos / "Telefon").resolve())]
-    assert f["output_dir"]["value"] == str((mount_out / "2024").resolve())
+    assert f["browse_roots"]["value"] == [
+        str((prefix / "home" / "ja" / "Zdjecia" / "Telefon").resolve()), str((prefix / "media" / "ja" / "USB").resolve()),
+    ]
+    assert f["output_dir"]["value"] == str((out / "2024").resolve())
 
-    # katalog spoza montowania – komunikat mówi, co zrobić
-    r = client.put("/api/settings", json={"changes": {"browse_roots": str(tmp_path), "output_dir": str(tmp_path)}})
+    # katalog spoza montowania i folder wyników w katalogu tylko do odczytu – komunikat mówi, co zrobić
+    r = client.put("/api/settings", json={"changes": {"browse_roots": str(tmp_path), "output_dir": "/media/ja/USB"}})
     errors = r.json()["detail"]["errors"]
-    assert "PHOTOS_DIR" in errors["browse_roots"] and "docker compose up -d" in errors["browse_roots"]
+    assert "PHOTOS_DIR" in errors["browse_roots"] and "po przecinku" in errors["browse_roots"]
+    assert "docker compose up -d" in errors["browse_roots"]
     assert "OUTPUT_DIR" in errors["output_dir"]
 
     # zakładka 1 też przyjmuje ścieżkę z komputera
-    assert client.get("/api/browse", params={"path": "/home/ja/Zdjecia/Telefon"}).json()["path"] == str((mount_photos / "Telefon").resolve())
+    opened = client.get("/api/browse", params={"path": "/home/ja/Zdjecia/Telefon"}).json()
+    assert opened["path"] == str((prefix / "home" / "ja" / "Zdjecia" / "Telefon").resolve())
+    assert opened["path_host"] == "/home/ja/Zdjecia/Telefon"
 
 
-def test_browse_lists_places_with_host_paths(client, tmp_path, monkeypatch):
-    from app import settings_registry as reg
+def test_photos_dir_list_from_env_becomes_browse_places(settings, tmp_path, monkeypatch):
+    """PHOTOS_DIR="a, b" (w Dockerze trafia do PHOTOAI_BROWSE_ROOTS) – każdy katalog na liście miejsc."""
+    from app.config import _paths
 
-    mount = tmp_path / "mnt_zdjecia"
-    (mount / "google driv").mkdir(parents=True)
-    make_zip(mount / "google driv" / "a.zip", {"x.jpg": image_bytes(tinted(1, "green"))})
-    monkeypatch.setattr(reg, "DOCKER_MOUNTS", (("PHOTOS_DIR", str(mount)), ("OUTPUT_DIR", str(tmp_path / "brak"))))
-    monkeypatch.setenv("PHOTOS_DIR", "/media/ja/NOSNIK USB")
-    # katalog spoza montowania jest odrzucany przy zapisie
-    assert client.put("/api/settings", json={"changes": {"browse_roots": f"/media/ja/NOSNIK USB/google driv\n{tmp_path}"}}).status_code == 422
-    assert client.put("/api/settings", json={"changes": {"browse_roots": "/media/ja/NOSNIK USB/google driv"}}).status_code == 200
+    prefix, out = _fake_docker(monkeypatch, tmp_path, "/media/ja/NOSNIK USB/PhotoAI")
+    usb = prefix / "media" / "ja" / "NOSNIK USB"
+    (usb / "google driv").mkdir(parents=True)
+    (usb / "PhotoAI").mkdir()
+    (prefix / "home" / "ja" / "Pobrane").mkdir(parents=True)
+    make_zip(usb / "google driv" / "a.zip", {"x.jpg": image_bytes(tinted(1, "green"))})
+    roots = _paths('"/media/ja/NOSNIK USB/google driv", /home/ja/Pobrane, /media/ja/NOSNIK USB')
+    settings = replace(settings, browse_roots=roots, output_dir=out.resolve())
+    assert roots == (
+        (usb / "google driv").resolve(), (prefix / "home" / "ja" / "Pobrane").resolve(), usb.resolve(),
+    )
 
-    places = client.get("/api/browse").json()["places"]
-    assert places[0] == {"path": str((mount / "google driv").resolve()), "host_path": "/media/ja/NOSNIK USB/google driv",
-                         "available": True, "zips": 1}
-    assert len(places) == 1
-    opened = client.get("/api/browse", params={"path": places[0]["path"]}).json()
-    assert opened["path_host"] == "/media/ja/NOSNIK USB/google driv"
+    with make_client(settings) as c:
+        places = c.get("/api/browse").json()["places"]
+        assert [p["host_path"] for p in places] == [
+            "/media/ja/NOSNIK USB/google driv", "/home/ja/Pobrane", "/media/ja/NOSNIK USB",
+        ]
+        assert [p["zips"] for p in places] == [1, 0, 0]
+        # folder wyników widać pod /host/media, ale na liście podfolderów go nie ma
+        opened = c.get("/api/browse", params={"path": "/media/ja/NOSNIK USB"}).json()
+        assert [d["name"] for d in opened["dirs"]] == ["google driv"]
+        # katalog spoza listy jest niedostępny, choć leży w zamontowanym /media
+        (prefix / "media" / "ja" / "inne").mkdir()
+        assert c.get("/api/browse", params={"path": "/media/ja/inne"}).status_code == 403
+
+
+def test_legacy_docker_paths_are_migrated(client, tmp_path):
+    """Archiwa z bazy starej wersji (/mnt/zdjecia/...) dostają ścieżki w nowych katalogach."""
+    import json
+
+    from app.models import Archive, ArchiveStatus, SettingOverride
+    from app.services import legacy_paths
+
+    root = tmp_path / "usb" / "google driv"
+    (root / "2023").mkdir(parents=True)
+    (root / "2023" / "a.zip").write_bytes(b"zip")
+    factory = client.app.state.session_factory
+    with factory() as session:
+        session.add_all([
+            Archive(path="/mnt/zdjecia/google driv/2023/a.zip", output_dir=str(tmp_path / "out"), label="a",
+                    status=ArchiveStatus.DONE),
+            Archive(path="/mnt/zdjecia/brak.zip", output_dir=str(tmp_path / "out"), label="b", status=ArchiveStatus.DONE),
+            SettingOverride(key="browse_roots", value=json.dumps(["/mnt/zdjecia/google driv"])),
+        ])
+        session.commit()
+        assert legacy_paths.migrate(session, (root,)) == 1
+        paths = sorted(session.scalars(select(Archive.path)))
+        assert paths == ["/mnt/zdjecia/brak.zip", str((root / "2023" / "a.zip").resolve())]
+        assert session.get(SettingOverride, "browse_roots") is None
+        assert legacy_paths.migrate(session, (root,)) == 0

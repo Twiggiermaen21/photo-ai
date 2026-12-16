@@ -67,10 +67,11 @@ Aktualizacja do nowej wersji: `git pull && docker compose up -d --build`. Baza i
 
 Po starcie UI jest pod http://127.0.0.1:8473.
 
-- `PHOTOS_DIR` to katalog z archiwami ZIP. W kontenerze jest widoczny jako `/mnt/zdjecia` i zamontowany tylko do odczytu.
-  - Ścieżkę ze spacjami weź w cudzysłów: `PHOTOS_DIR="/media/ja/NOSNIK USB"`.
-  - Dla dysków USB wpisz `PHOTOS_DIR=/media/<użytkownik>`. Widać wtedy każdy podłączony dysk, również taki, który podłączysz po uruchomieniu kontenera.
-  - Program widzi tylko ten katalog z podfolderami. W Ustawieniach i w zakładce 1 możesz wpisać ścieżkę z komputera (np. `/media/ja/NOSNIK USB/google drive`), a program sam zamieni ją na ścieżkę w kontenerze.
+- `PHOTOS_DIR` to katalogi z archiwami ZIP. Kilka rozdziel przecinkiem i weź całość w cudzysłów: `PHOTOS_DIR="/media/ja/NOSNIK USB/google drive, /home/ja/Pobrane"`.
+  - Katalogi muszą leżeć w `/media`, `/home` albo `/mnt`. Docker montuje te trzy katalogi komputera tylko do odczytu (w kontenerze `/host/media`, `/host/home`, `/host/mnt`). Program pokazuje z nich tylko foldery wpisane w `PHOTOS_DIR` albo w Ustawieniach, ale sam kontener ma do nich dostęp.
+  - Dla dysków USB wpisz `/media/<użytkownik>`. Widać wtedy każdy podłączony dysk, również taki, który podłączysz po uruchomieniu kontenera.
+  - W Ustawieniach i w zakładce 1 wpisujesz ścieżki z komputera (np. `/media/ja/NOSNIK USB/google drive`), a program sam zamienia je na ścieżki w kontenerze.
+  - Archiwa dodane w starszej wersji (montaż `/mnt/zdjecia`) program przy starcie odnajduje w nowych katalogach i poprawia ich ścieżki w bazie.
 - `OUTPUT_DIR` to folder wyników, w kontenerze `/mnt/wyniki`. Utwórz go przed pierwszym startem, inaczej Docker założy go jako root.
 - `PUID`/`PGID` (wynik `id -u` i `id -g`) to właściciel plików tworzonych w folderze wyników.
 - Baza PostgreSQL 17 działa w osobnym kontenerze `db` z wolumenem `pgdata`. Token i podglądy leżą w wolumenie `appdata`.
@@ -183,7 +184,7 @@ Testy uruchamiasz poleceniem `.venv/bin/python -m pytest` w katalogu `backend/`.
 ## Bezpieczeństwo
 
 - Wszystkie endpointy poza `/api/health` wymagają nagłówka `X-API-Token`. Token pochodzi z `PHOTOAI_API_TOKEN` albo jest generowany do `<data>/api_token`. Własny nagłówek i brak CORS blokują żądania ze skryptów na obcych stronach (CSRF, DNS rebinding).
-- UI pozwala przeglądać i importować tylko katalogi z `PHOTOAI_BROWSE_ROOTS`. Domyślnie jest to katalog domowy, a w Dockerze `/mnt/zdjecia`. Ścieżki spoza tych katalogów są odrzucane, zanim serwer sprawdzi, czy w ogóle istnieją.
+- UI pozwala przeglądać i importować tylko katalogi z `PHOTOAI_BROWSE_ROOTS`. Domyślnie jest to katalog domowy, a w Dockerze katalogi z `PHOTOS_DIR`. Kontener ma dostęp do całych `/media`, `/home` i `/mnt` komputera, ale tylko do odczytu; zapisywać może wyłącznie w `OUTPUT_DIR`. Ścieżki spoza tych katalogów są odrzucane, zanim serwer sprawdzi, czy w ogóle istnieją.
 - Przy rozpakowaniu aplikacja chroni przed zip-slip (ścieżki `../`, absolutne) i zip-bombą (limit `PHOTOAI_MAX_ARCHIVE_BYTES`, domyślnie 100 GiB).
 - Trwale usunąć można tylko pliki z poczekalni (kosz, powtórzenia, nieczytelne), i tylko z `confirm: true`. Serwer sprawdza status każdego pliku sam, niezależnie od tego, co przyśle UI.
 - Nagłówki CSP i `frame-ancestors 'none'` chronią UI.
@@ -250,7 +251,7 @@ Poza pierwszymi dwiema i ostatnią wszystkie te wartości można też zmienić n
 |---|---|
 | `PHOTOAI_DATA_DIR` | `backend/data`, w Dockerze `/data` |
 | `PHOTOAI_DATABASE_URL` | `postgresql+psycopg://photoai:photoai@127.0.0.1:5433/photoai` |
-| `PHOTOAI_BROWSE_ROOTS` | katalog domowy (kilka: rozdziel `:` na Linuksie, `;` na Windows) |
+| `PHOTOAI_BROWSE_ROOTS` | katalog domowy (kilka: rozdziel przecinkiem) |
 | `PHOTOAI_OUTPUT_DIR` | brak, czyli folder `PhotoAI/` obok każdego ZIP-a |
 | `PHOTOAI_HELPER_DIR_NAME` | `PhotoAI` |
 | `PHOTOAI_PHASH_THRESHOLD` | `4` |

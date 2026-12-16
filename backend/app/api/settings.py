@@ -22,7 +22,7 @@ ENV_ONLY = (
     ("PHOTOAI_DATABASE_URL", "Adres bazy danych", "Baza, w której zapisują się też te ustawienia."),
     ("PHOTOAI_DATA_DIR", "Katalog danych aplikacji", "Podglądy zdjęć i token API."),
     ("PHOTOAI_API_TOKEN", "Token API", "Hasło do tej strony. Pusty = losowy, zapisany w pliku api_token."),
-    ("PHOTOS_DIR", "Katalog ze zdjęciami (Docker)", "Montowany w kontenerze jako /mnt/zdjecia."),
+    ("PHOTOS_DIR", "Katalogi z ZIP-ami (Docker)", "Kilka po przecinku. Docker udostępnia programowi /media, /home i /mnt tylko do odczytu."),
     ("OUTPUT_DIR", "Katalog wyników (Docker)", "Montowany w kontenerze jako /mnt/wyniki."),
     ("APP_BIND / APP_PORT", "Adres i port strony (Docker)", "Domyślnie 127.0.0.1:8473."),
 )

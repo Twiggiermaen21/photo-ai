@@ -93,8 +93,8 @@ FIELDS: tuple[Field, ...] = (
     # --- Pliki i rozpakowanie ---
     Field("browse_roots", ("PHOTOAI_BROWSE_ROOTS", "PHOTOAI_IMPORT_DIRS"), "Katalogi z archiwami ZIP", "files", "paths",
           "Tylko w nich można wybierać ZIP-y w zakładce 1 (jeden katalog w wierszu). Puste = katalog domowy. "
-          "W Dockerze program widzi tylko katalog PHOTOS_DIR z .env (z podfolderami); ścieżkę z komputera, "
-          "np. /home/ja/Zdjecia/Telefon, sam zamieni na /mnt/zdjecia/Telefon."),
+          "W Dockerze domyślnie są to katalogi z PHOTOS_DIR w .env (kilka – po przecinku); dopisać można "
+          "dowolny folder z /media, /home albo /mnt komputera."),
     Field("output_dir", ("PHOTOAI_OUTPUT_DIR",), "Folder wyników", "files", "path",
           "Tu trafią Zdjecia, Kosz, Powtorzenia, Nieczytelne i Posortowane. Puste = folder PhotoAI obok każdego ZIP-a. "
           "Dotyczy archiwów dodanych po zmianie. W Dockerze: folder OUTPUT_DIR z .env albo jego podfolder.", nullable=True),
@@ -179,63 +179,8 @@ def to_ui(field: Field, value: Any) -> Any:
     return value
 
 
-# --- Docker: ścieżki z dysku komputera -> ścieżki w kontenerze -------------------------------
-# docker-compose montuje PHOTOS_DIR jako /mnt/zdjecia i OUTPUT_DIR jako /mnt/wyniki i przekazuje
-# obie zmienne do kontenera. Poza Dockerem tych zmiennych nie ma i ścieżki zostają bez zmian.
-DOCKER_MOUNTS = (("PHOTOS_DIR", "/mnt/zdjecia"), ("OUTPUT_DIR", "/mnt/wyniki"))
-
-
-def docker_mounts() -> list[tuple[str, str]]:
-    """Pary (katalog na komputerze, katalog w kontenerze) – tylko gdy program działa w Dockerze."""
-    result = []
-    for env, mount in DOCKER_MOUNTS:
-        host = (os.environ.get(env) or "").strip().rstrip("/")
-        if host and Path(mount).is_dir():
-            result.append((host, mount))
-    return result
-
-
-def to_container(text: str) -> str:
-    """/home/ja/Zdjecia/Telefon -> /mnt/zdjecia/Telefon, gdy /home/ja/Zdjecia to PHOTOS_DIR."""
-    clean = text.strip().rstrip("/") or text.strip()
-    for host, mount in sorted(docker_mounts(), key=lambda m: -len(m[0])):
-        if clean == host:
-            return mount
-        if clean.startswith(host + "/"):
-            return mount + clean[len(host):]
-    return text
-
-
-def to_host(path: str) -> str:
-    """Odwrotność to_container: /mnt/zdjecia/Telefon -> /home/ja/Zdjecia/Telefon (do wyświetlania)."""
-    for host, mount in sorted(docker_mounts(), key=lambda m: -len(m[1])):
-        try:
-            rest = Path(path).relative_to(mount).as_posix()
-        except ValueError:
-            continue
-        return host if rest == "." else f"{host}/{rest}"
-    return path
-
-
-def inside_mounts(path: Path) -> bool:
-    """W Dockerze dozwolone są tylko zamontowane katalogi (reszta to wnętrze kontenera)."""
-    mounts = docker_mounts()
-    if not mounts:
-        return True
-    resolved = path.resolve()
-    return any(resolved == Path(m) or Path(m) in resolved.parents for _, m in mounts)
-
-
-def docker_hint(env: str) -> str:
-    mounts = dict(docker_mounts())
-    if not mounts:
-        return ""
-    mount = dict(DOCKER_MOUNTS)[env]
-    host = os.environ.get(env, "")
-    return (
-        f". Program działa w Dockerze i widzi tylko {host} (w kontenerze {mount}) z podfolderami. "
-        f"Inny katalog: zmień {env} w pliku .env i uruchom „docker compose up -d”."
-    )
+# --- Docker: ścieżki z komputera -> ścieżki w kontenerze (app/docker_paths.py) ---------------
+from .docker_paths import docker_hint, docker_mounts, inside_mounts, split_paths, to_container, to_host  # noqa: E402,F401
 
 
 def parse(field: Field, raw: Any) -> Any:
@@ -261,7 +206,7 @@ def parse(field: Field, raw: Any) -> Any:
         value = number * field.scale
         return int(round(value)) if k == "int" or field.scale != 1 else value
     if k == "paths":
-        items = raw if isinstance(raw, list) else str(raw or "").splitlines()
+        items = raw if isinstance(raw, list) else split_paths(str(raw or ""))
         paths = []
         for item in items:
             item = str(item).strip()
@@ -283,7 +228,7 @@ def parse(field: Field, raw: Any) -> Any:
         path = Path(to_container(text)).expanduser()
         if not path.is_absolute():
             raise ValueError("Ścieżka musi być pełna, np. /home/ja/Zdjecia/PhotoAI")
-        if not inside_mounts(path):
+        if not inside_mounts(path, writable=True):
             raise ValueError(f"Ten folder jest poza katalogami udostępnionymi programowi{docker_hint('OUTPUT_DIR')}")
         return path.resolve()
     text = str(raw if raw is not None else "").strip()

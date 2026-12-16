@@ -36,7 +36,6 @@ ENV PATH=/venv/bin:$PATH \
     HOME=/tmp \
     PHOTOAI_DATA_DIR=/data \
     PHOTOAI_FRONTEND_DIR=/app/static \
-    PHOTOAI_BROWSE_ROOTS=/mnt/zdjecia \
     PHOTOAI_OUTPUT_DIR=/mnt/wyniki
 
 WORKDIR /app

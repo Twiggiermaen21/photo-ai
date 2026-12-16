@@ -1,5 +1,5 @@
 # Uruchomienie na Linuksie:
-#   cp .env.example .env    # ustaw PHOTOS_DIR, OUTPUT_DIR i adresy modeli AI
+#   cp .env.example .env    # ustaw PHOTOS_DIR (kilka po przecinku), OUTPUT_DIR i adresy modeli AI
 #   docker compose up -d --build
 #   docker compose exec app cat /data/api_token   # token do logowania w UI
 # UI: http://127.0.0.1:8473
@@ -39,10 +39,10 @@ services:
       - path: .env
         required: false
     environment:
-      # Ścieżki i baza są stałe wewnątrz kontenera; na hoście wskazują je PHOTOS_DIR i OUTPUT_DIR.
       PHOTOAI_DATABASE_URL: postgresql+psycopg://photoai:${POSTGRES_PASSWORD:-photoai}@db:5432/photoai
       PHOTOAI_DATA_DIR: /data
-      PHOTOAI_BROWSE_ROOTS: /mnt/zdjecia
+      # Katalogi z ZIP-ami: ścieżki z komputera, kilka po przecinku. Program sam zamienia je na /host/...
+      PHOTOAI_BROWSE_ROOTS: ${PHOTOS_DIR:?Ustaw PHOTOS_DIR w .env}
       PHOTOAI_OUTPUT_DIR: /mnt/wyniki
       # Tylko informacyjnie – pokazywane na stronie Ustawienia (sekcja „Tylko w pliku .env”).
       PHOTOS_DIR: ${PHOTOS_DIR}
@@ -52,10 +52,23 @@ services:
     volumes:
       # Pełna składnia: ścieżki mogą mieć spacje (np. "/media/ja/NOSNIK USB"), a propagation: rslave
       # sprawia, że dysk USB podłączony już po starcie kontenera też jest widoczny (bez restartu).
-      # Katalog z archiwami ZIP – widoczny w zakładce 1 jako /mnt/zdjecia, tylko do odczytu.
+      # /media, /home i /mnt z komputera – tylko do odczytu. Program pokazuje z nich wyłącznie
+      # katalogi wpisane w PHOTOS_DIR (albo na stronie Ustawienia), ale kontener widzi całość.
       - type: bind
-        source: ${PHOTOS_DIR:?Ustaw PHOTOS_DIR w .env}
-        target: /mnt/zdjecia
+        source: /media
+        target: /host/media
+        read_only: true
+        bind:
+          propagation: rslave
+      - type: bind
+        source: /home
+        target: /host/home
+        read_only: true
+        bind:
+          propagation: rslave
+      - type: bind
+        source: /mnt
+        target: /host/mnt
         read_only: true
         bind:
           propagation: rslave

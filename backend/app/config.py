@@ -169,7 +169,15 @@ class Settings:
 
 
 def _paths(value: str) -> tuple[Path, ...]:
-    return tuple(Path(p).expanduser().resolve() for p in value.split(os.pathsep) if p.strip())
+    """Kilka katalogów po przecinku (albo średniku / w wierszach); w Dockerze ścieżki z komputera."""
+    from .docker_paths import split_paths, to_container
+
+    result: list[Path] = []
+    for item in split_paths(value):
+        path = Path(to_container(item)).expanduser().resolve()
+        if path not in result:
+            result.append(path)
+    return tuple(result)
 
 
 def _env(name: str, default):

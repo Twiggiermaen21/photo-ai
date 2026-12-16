@@ -13,6 +13,7 @@ from .api import archives, browse, duplicates, finish, library, persons, photos,
 from .api.deps import API_TOKEN_HEADER, require_token
 from .config import Settings, load_settings
 from .db import create_db_engine, create_session_factory, init_db
+from .services import legacy_paths
 from .worker.pipeline import Pipeline
 
 log = logging.getLogger("app")
@@ -40,6 +41,7 @@ def create_app(settings: Optional[Settings] = None, **pipeline_overrides) -> Fas
         session_factory = create_session_factory(engine)
         # Ustawienia zmienione w aplikacji (strona Ustawienia) mają pierwszeństwo przed .env.
         with session_factory() as session:
+            legacy_paths.migrate(session, settings.roots)  # stary Docker: /mnt/zdjecia -> /host/...
             overrides = settings_registry.load_overrides(session)
         current = settings_registry.apply(settings, overrides)
         if overrides:
