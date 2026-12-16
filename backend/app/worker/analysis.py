@@ -131,7 +131,9 @@ class AnalysisWorker(BackgroundStage):
         for r in results:
             if isinstance(r, BaseException):
                 raise r
-        if self._new_faces >= CLUSTER_EVERY_FACES:
+        queue_drained = not await asyncio.to_thread(self._next_batch)
+        if self._new_faces and (queue_drained or self._new_faces >= CLUSTER_EVERY_FACES):
+            self.current = "grupowanie osób"
             await asyncio.to_thread(self.recluster)
         return True
 

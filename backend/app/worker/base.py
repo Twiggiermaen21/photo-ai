@@ -87,6 +87,7 @@ class BackgroundStage:
             self._wake.clear()  # przed sprawdzeniem kolejki – żeby nie zgubić notify()
             try:
                 worked = await self.step()
+                self.current = None
                 if worked:
                     self.last_error = None
                     self.offline_until = None

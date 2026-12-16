@@ -1,6 +1,16 @@
+# --- API i baza ---
 fastapi>=0.115
 uvicorn[standard]>=0.30
 SQLAlchemy>=2.0
+# --- Etap 1: obrazy, EXIF, hashe ---
 Pillow>=10.0
 ImageHash>=4.3
-pillow-heif>=0.18   # opcjonalnie: HEIC/HEIF z iPhone'a
+pillow-heif>=0.18          # HEIC/HEIF z iPhone'a
+# --- Etap 2/3: modele VLM w LAN (API zgodne z OpenAI) ---
+openai>=1.40
+# --- Etap 3: twarze, osoby, lokalizacja ---
+numpy>=1.26
+scikit-learn>=1.4          # DBSCAN
+insightface>=0.7.3         # buffalo_l; model pobierany do <data>/models przy pierwszym użyciu
+onnxruntime>=1.17          # na GPU: onnxruntime-gpu zamiast tego pakietu
+reverse_geocoder>=1.5      # miejscowość z GPS, offline (GeoNames)
