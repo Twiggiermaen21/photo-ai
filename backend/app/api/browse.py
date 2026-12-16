@@ -84,6 +84,8 @@ def browse(
     for entry in entries:
         if entry.name.startswith(".") or entry.name == settings.helper_dir_name:
             continue
+        if settings.output_dir and Path(entry.path).resolve() == settings.output_dir:
+            continue
         try:
             if entry.is_dir() and len(dirs) < MAX_DIRS:
                 dirs.append(BrowseEntry(name=entry.name, path=str(Path(entry.path).resolve())))
@@ -101,5 +103,5 @@ def browse(
         roots=roots,
         dirs=dirs,
         zips=zips,
-        helper_dir=str(current / settings.helper_dir_name),
+        helper_dir=str(settings.default_output_for(current)),
     )

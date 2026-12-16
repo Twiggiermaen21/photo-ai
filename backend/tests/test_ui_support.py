@@ -108,3 +108,47 @@ def test_frontend_served_with_csp(settings, tmp_path):
         assert "frame-ancestors 'none'" in r.headers["content-security-policy"]
         assert c.get("/api/stats").status_code == 401  # API ma pierwszeństwo przed plikami UI
         assert "content-security-policy" not in c.get("/api/health").headers
+
+
+def test_output_dir_from_env_setting(settings, tmp_path):
+    """PHOTOAI_OUTPUT_DIR: wszystkie ZIP-y rozpakowywane do jednego wskazanego folderu."""
+    photos = tmp_path / "zdjecia"
+    photos.mkdir()
+    zip_path = make_zip(photos / "album.zip", {"a.jpg": image_bytes(smooth_image(1))})
+    target = tmp_path.parent / f"{tmp_path.name}_wyniki"  # poza katalogami przeglądania – ustawił go admin
+
+    with make_client(replace(settings, browse_roots=(photos.resolve(),), output_dir=target.resolve())) as c:
+        listing = c.get("/api/browse", params={"path": str(photos)}).json()
+        assert listing["helper_dir"] == str(target.resolve())
+        assert c.get("/api/pipeline").json()["output_dir"] == str(target.resolve())
+        queued = c.post("/api/archives", json={"paths": [str(zip_path)]}).json()["queued"]
+        assert queued[0]["output_dir"] == str(target.resolve())
+        wait_for_archives(c, [queued[0]["id"]])
+    assert (target / "Oczekujace" / "album" / "a.jpg").is_file()
+    assert not (photos / "PhotoAI").exists()
+
+
+def test_load_dotenv(tmp_path, monkeypatch):
+    from app.config import load_dotenv
+
+    env = tmp_path / ".env"
+    env.write_text(
+        "# komentarz\n"
+        "PHOTOAI_T_A=/mnt/zdjecia/wyniki\n"
+        "export PHOTOAI_T_B = 'z spacją # nie komentarz'\n"
+        "PHOTOAI_T_C=1234 # komentarz\n"
+        "PHOTOAI_T_D=z_pliku\n",
+        encoding="utf-8",
+    )
+    for key in ("PHOTOAI_T_A", "PHOTOAI_T_B", "PHOTOAI_T_C"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("PHOTOAI_T_D", "ze_srodowiska")
+    load_dotenv(env, tmp_path / "brak.env")
+    import os
+
+    assert os.environ["PHOTOAI_T_A"] == "/mnt/zdjecia/wyniki"
+    assert os.environ["PHOTOAI_T_B"] == "z spacją # nie komentarz"
+    assert os.environ["PHOTOAI_T_C"] == "1234"
+    assert os.environ["PHOTOAI_T_D"] == "ze_srodowiska"  # zmienne środowiska mają pierwszeństwo
+    for key in ("PHOTOAI_T_A", "PHOTOAI_T_B", "PHOTOAI_T_C"):
+        monkeypatch.delenv(key)

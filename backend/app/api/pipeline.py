@@ -110,6 +110,7 @@ def pipeline_status(
         output_dirs=sorted(
             {d for (d,) in session.execute(select(Archive.output_dir).where(Archive.output_dir.is_not(None)))}
         ),
+        output_dir=str(settings.output_dir) if settings.output_dir else None,
     )
 
 

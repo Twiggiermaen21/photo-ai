@@ -16,8 +16,8 @@ TRIAGE_PROMPT = """Classify this image into exactly one category:
 
 - PHOTO: a real camera photograph – people, pets, landscapes, places, events, objects in the real world.
 - SCREENSHOT_CHAT: a screenshot of a phone or computer screen, especially chat apps (Messenger, WhatsApp, SMS), social media or app UI.
-- DOCUMENT_NOTE: a photo or scan of paper or text: notes, receipts, invoices, documents, whiteboards, printed or web pages.
-- MEME_OTHER: memes, internet graphics, wallpapers, illustrations, stickers or other non-photographic images.
+- DOCUMENT_NOTE: a photo or scan of paper or text: notes, receipts, invoices, documents, whiteboards, printed or web pages, also blank or almost empty sheets of paper.
+- MEME_OTHER: memes, internet graphics, wallpapers, illustrations, stickers or other non-photographic images; also accidental shots with nothing recognizable (pocket photos, all black or all white, extreme blur).
 
 If a real photo merely contains some text (e.g. a street sign), it is still PHOTO.
 Return JSON: {"category": ..., "confidence": 0.0-1.0, "reason": "max 8 words, in Polish"}"""

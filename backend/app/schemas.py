@@ -176,6 +176,7 @@ class PipelineOut(BaseModel):
     analysis_ai: AIEndpointOut
     faces: FacesState
     output_dirs: list[str]  # foldery pomocnicze wszystkich archiwów
+    output_dir: Optional[str]  # PHOTOAI_OUTPUT_DIR z .env; None = folder PhotoAI obok ZIP-ów
 
 
 class OrganizeOut(BaseModel):

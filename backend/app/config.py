@@ -98,7 +98,9 @@ class Settings:
     # Katalogi, które wolno przeglądać w UI i z których wolno importować ZIP-y.
     # Pusty = katalog domowy użytkownika. W Dockerze: zamontowany katalog ze zdjęciami.
     browse_roots: tuple[Path, ...] = ()
-    # Folder pomocniczy tworzony obok wybranych ZIP-ów: <lokalizacja>/<helper_dir_name>/Zdjecia, Kosz, ...
+    # Gdzie rozpakowywać ZIP-y i odkładać wyniki (Zdjecia, Kosz, Powtorzenia, Posortowane, ...).
+    # Ustawiane w .env jako PHOTOAI_OUTPUT_DIR. None = folder <helper_dir_name> obok każdego ZIP-a.
+    output_dir: Optional[Path] = None
     helper_dir_name: str = "PhotoAI"
     # Zbudowany frontend (frontend/dist) serwowany pod "/"; None = tylko API.
     frontend_dir: Optional[Path] = None
@@ -125,6 +127,10 @@ class Settings:
     def is_allowed(self, path: Path) -> bool:
         """Czy ścieżka leży w jednym z katalogów dozwolonych do przeglądania/importu."""
         return any(root == path or root in path.parents for root in self.roots)
+
+    def default_output_for(self, zip_dir: Path) -> Path:
+        """Folder wyników dla ZIP-ów z katalogu zip_dir."""
+        return self.output_dir or zip_dir / self.helper_dir_name
 
     @property
     def workspace_dir(self) -> Path:
@@ -172,7 +178,31 @@ def _endpoint(prefix: str, base: AIEndpoint) -> AIEndpoint:
     )
 
 
+def load_dotenv(*paths: Path) -> None:
+    """Wczytuje pliki .env (KLUCZ=wartość) do os.environ, nie nadpisując już ustawionych zmiennych.
+
+    W Dockerze zmienne podaje docker-compose; lokalnie wystarczy plik .env w katalogu
+    głównym repozytorium albo w backend/.
+    """
+    for path in paths:
+        if not path.is_file():
+            continue
+        for line in path.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, value = line.split("=", 1)
+            key = key.strip().removeprefix("export ").strip()
+            value = value.strip()
+            if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+                value = value[1:-1]
+            elif " #" in value:
+                value = value.split(" #", 1)[0].rstrip()
+            os.environ.setdefault(key, value)
+
+
 def load_settings() -> Settings:
+    load_dotenv(BACKEND_DIR.parent / ".env", BACKEND_DIR / ".env")
     data_dir = Path(os.environ.get("PHOTOAI_DATA_DIR", BACKEND_DIR / "data")).resolve()
     frontend = os.environ.get("PHOTOAI_FRONTEND_DIR")
     frontend_dir = Path(frontend).resolve() if frontend else BACKEND_DIR.parent / "frontend" / "dist"
@@ -201,6 +231,7 @@ def load_settings() -> Settings:
         api_token=os.environ.get("PHOTOAI_API_TOKEN") or None,
         # PHOTOAI_IMPORT_DIRS – dawna nazwa, nadal działa
         browse_roots=_paths(os.environ.get("PHOTOAI_BROWSE_ROOTS") or os.environ.get("PHOTOAI_IMPORT_DIRS", "")),
+        output_dir=Path(out).expanduser().resolve() if (out := os.environ.get("PHOTOAI_OUTPUT_DIR")) else None,
         helper_dir_name=_env("HELPER_DIR_NAME", defaults.helper_dir_name),
         frontend_dir=frontend_dir if (frontend_dir / "index.html").is_file() else None,
     )

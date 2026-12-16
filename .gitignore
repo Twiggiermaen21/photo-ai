@@ -5,3 +5,4 @@ __pycache__/
 backend/data/
 node_modules/
 frontend/dist/
+.env

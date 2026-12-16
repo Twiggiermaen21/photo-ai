@@ -37,7 +37,8 @@ def _validate_zip(raw: str, settings: Settings) -> tuple[Path | None, str | None
 
 def _prepare_output_dir(raw: Path, settings: Settings) -> str | None:
     """Tworzy folder pomocniczy i sprawdza prawo zapisu; zwraca powód odrzucenia albo None."""
-    if not settings.is_allowed(raw):
+    # Folder z .env (PHOTOAI_OUTPUT_DIR) ustawił administrator – może leżeć poza katalogami przeglądania.
+    if raw != settings.output_dir and not settings.is_allowed(raw):
         return f"Folder wyników {raw} jest poza dozwolonymi katalogami"
     try:
         raw.mkdir(parents=True, exist_ok=True)
@@ -69,8 +70,9 @@ def enqueue_archives(
 ) -> EnqueueResult:
     """Dodaje archiwa ZIP do kolejki. Przetwarzane są po kolei, w kolejności dodania.
 
-    Wyniki każdego archiwum trafiają do folderu pomocniczego (`output_dir`, domyślnie
-    <katalog ZIP-a>/PhotoAI): Oczekujace, Zdjecia, Kosz, Powtorzenia, Nieczytelne, Posortowane.
+    Wyniki każdego archiwum trafiają do folderu pomocniczego (`output_dir`; domyślnie
+    PHOTOAI_OUTPUT_DIR z .env, a gdy nie jest ustawiony – <katalog ZIP-a>/PhotoAI):
+    Oczekujace, Zdjecia, Kosz, Powtorzenia, Nieczytelne, Posortowane.
     """
     queued: list[Archive] = []
     rejected: list[RejectedPath] = []
@@ -91,7 +93,7 @@ def enqueue_archives(
         output = (
             Path(body.output_dir).expanduser().resolve()
             if body.output_dir
-            else path.parent / settings.helper_dir_name
+            else settings.default_output_for(path.parent)
         )
         out_key = str(output)
         if out_key not in checked_outputs:
