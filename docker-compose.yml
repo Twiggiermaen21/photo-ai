@@ -2,7 +2,7 @@
 #   cp .env.example .env    # ustaw PHOTOS_DIR, OUTPUT_DIR i adresy modeli AI
 #   docker compose up -d --build
 #   docker compose exec app cat /data/api_token   # token do logowania w UI
-# UI: http://127.0.0.1:8000
+# UI: http://127.0.0.1:8473
 
 name: photoai
 
@@ -48,7 +48,7 @@ services:
       PHOTOS_DIR: ${PHOTOS_DIR}
       OUTPUT_DIR: ${OUTPUT_DIR}
       APP_BIND: ${APP_BIND:-127.0.0.1}
-      APP_PORT: ${APP_PORT:-8000}
+      APP_PORT: ${APP_PORT:-8473}
     volumes:
       # Katalog z archiwami ZIP – widoczny w zakładce 1 jako /mnt/zdjecia, tylko do odczytu.
       - ${PHOTOS_DIR:?Ustaw PHOTOS_DIR w .env}:/mnt/zdjecia:ro
@@ -58,7 +58,7 @@ services:
       - appdata:/data
     ports:
       # Domyślnie tylko z tego komputera. Dostęp z LAN: APP_BIND=0.0.0.0 (token i tak jest wymagany).
-      - "${APP_BIND:-127.0.0.1}:${APP_PORT:-8000}:8000"
+      - "${APP_BIND:-127.0.0.1}:${APP_PORT:-8473}:8473"
 
 volumes:
   pgdata:

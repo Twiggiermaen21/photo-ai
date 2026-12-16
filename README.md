@@ -48,6 +48,8 @@ Gdy `PHOTOAI_OUTPUT_DIR` nie jest ustawiony, folder `PhotoAI/` powstaje obok ka�
 ## Docker na Linuksie (zalecane)
 
 ```bash
+git clone https://github.com/Twiggiermaen21/photo-ai.git
+cd photo-ai
 cp .env.example .env
 nano .env                  # PHOTOS_DIR, OUTPUT_DIR, PUID/PGID, adresy modeli AI
 mkdir -p "$(grep ^OUTPUT_DIR .env | cut -d= -f2)"
@@ -55,7 +57,9 @@ docker compose up -d --build
 docker compose exec app cat /data/api_token     # token do wpisania w UI
 ```
 
-Po starcie UI jest pod http://127.0.0.1:8000.
+Aktualizacja do nowej wersji: `git pull && docker compose up -d --build`. Baza i ustawienia zostają w wolumenach.
+
+Po starcie UI jest pod http://127.0.0.1:8473.
 
 - `PHOTOS_DIR` to katalog z archiwami ZIP. W kontenerze jest widoczny jako `/mnt/zdjecia` i zamontowany tylko do odczytu.
 - `OUTPUT_DIR` to folder wyników, w kontenerze `/mnt/wyniki`. Utwórz go przed pierwszym startem, inaczej Docker założy go jako root.
@@ -153,11 +157,11 @@ cp .env.example .env        # backend sam wczytuje .env z katalogu głównego al
 cd backend
 python -m venv .venv
 .venv/bin/pip install -r requirements-dev.txt          # Windows: .venv\Scripts\pip
-.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8473
 
 cd ../frontend
 npm install
-npm run dev                 # http://127.0.0.1:5173, /api przekierowane na :8000
+npm run dev                 # http://127.0.0.1:5173, /api przekierowane na :8473
 ```
 
 Po `npm run build` backend serwuje gotowy frontend z `frontend/dist` pod `/`. Dokumentacja API jest pod `/docs`.

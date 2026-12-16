@@ -24,7 +24,7 @@ ENV_ONLY = (
     ("PHOTOAI_API_TOKEN", "Token API", "Hasło do tej strony. Pusty = losowy, zapisany w pliku api_token."),
     ("PHOTOS_DIR", "Katalog ze zdjęciami (Docker)", "Montowany w kontenerze jako /mnt/zdjecia."),
     ("OUTPUT_DIR", "Katalog wyników (Docker)", "Montowany w kontenerze jako /mnt/wyniki."),
-    ("APP_BIND / APP_PORT", "Adres i port strony (Docker)", "Domyślnie 127.0.0.1:8000."),
+    ("APP_BIND / APP_PORT", "Adres i port strony (Docker)", "Domyślnie 127.0.0.1:8473."),
 )
 
 
