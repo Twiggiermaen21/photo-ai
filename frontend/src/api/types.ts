@@ -308,3 +308,26 @@ export interface LibrarySummary {
 export interface LibraryDeleteResult extends ReviewResult {
   duplicates_left: number;
 }
+
+export interface FinishPlan {
+  roots: string[];
+  folders: { name: string; files: number; bytes: number }[];
+  photos_ready: number;
+  photos_ready_frees: number;
+  photos_unsorted: number;
+  videos_ready: number;
+  videos_ready_frees: number;
+  thumbnails_files: number;
+  thumbnails_bytes: number;
+  review_waiting: number;
+  pending: number;
+  busy: string | null;
+}
+
+export interface FinishResult {
+  photos: number;
+  videos: number;
+  thumbnails: number;
+  freed_bytes: number;
+  failed: string[];
+}

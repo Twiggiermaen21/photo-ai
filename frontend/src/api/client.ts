@@ -18,6 +18,8 @@ import type {
   VideoFilter,
   LibrarySummary,
   LibraryDeleteResult,
+  FinishPlan,
+  FinishResult,
   VideoSummary,
   AITarget,
   ConnectionResult,
@@ -163,6 +165,9 @@ export const api = {
   library: () => json<LibrarySummary>("/api/library"),
   deleteFromLibrary: (ids: number[]) =>
     json<LibraryDeleteResult>("/api/library/delete", { method: "POST", body: JSON.stringify({ ids, confirm: true }) }),
+  finishPlan: () => json<FinishPlan>("/api/finish"),
+  finish: (p: { photos: boolean; videos: boolean; thumbnails: boolean }) =>
+    json<FinishResult>("/api/finish", { method: "POST", body: JSON.stringify({ ...p, confirm: true }) }),
   printFormats: () => json<PrintFormat[]>("/api/print/formats"),
   /** PDF z kartkami A4; nazwa pliku z nagłówka Content-Disposition. */
   printPdf: async (body: PrintRequest) => {

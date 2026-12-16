@@ -1,3 +1,4 @@
+import { FinishPanel } from "../components/FinishPanel";
 import type { Archive, PipelineState, Stats } from "../api/types";
 import { LocationPicker } from "../components/LocationPicker";
 import { QueueList } from "../components/QueueList";
@@ -71,6 +72,8 @@ export function Extract({ stats, pipeline, archives, refreshArchives }: Props) {
             ))}
           </dl>
         </section>
+
+        <FinishPanel />
       </div>
     </div>
   );

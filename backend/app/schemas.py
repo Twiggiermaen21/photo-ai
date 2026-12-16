@@ -367,3 +367,39 @@ class LibraryOut(BaseModel):
 class LibraryDeleteResult(ReviewResult):
     # powtórzenia usuniętych zdjęć zostają w poczekalni (zakładka 2) – UI o nich mówi
     duplicates_left: int
+
+
+class FinishFolder(BaseModel):
+    name: str
+    files: int
+    bytes: int
+
+
+class FinishPlanOut(BaseModel):
+    roots: list[str]              # foldery wyników (jak na komputerze)
+    folders: list[FinishFolder]
+    photos_ready: int
+    photos_ready_frees: int
+    photos_unsorted: int
+    videos_ready: int
+    videos_ready_frees: int
+    thumbnails_files: int
+    thumbnails_bytes: int
+    review_waiting: int
+    pending: int
+    busy: Optional[str]           # co jeszcze pracuje – sprzątanie trzeba odłożyć
+
+
+class FinishRequest(BaseModel):
+    photos: bool = False
+    videos: bool = False
+    thumbnails: bool = False
+    confirm: Literal[True] = Field(description="Musi być true – usunięcia kopii roboczych nie da się cofnąć")
+
+
+class FinishResultOut(BaseModel):
+    photos: int
+    videos: int
+    thumbnails: int
+    freed_bytes: int
+    failed: list[str]

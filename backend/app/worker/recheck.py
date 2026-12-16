@@ -107,8 +107,9 @@ class RecheckWorker(BackgroundStage):
                 photo = s.get(Photo, photo_id)
                 if photo.sorted_path:
                     sorted_file = Path(photo.sorted_path)
-                    # tylko dowiązanie/kopia w Posortowane/ – oryginał przenosi relocate()
-                    if sorted_root(photo.archive, self.settings) in sorted_file.parents:
+                    # tylko dowiązanie/kopia w Posortowane/ – oryginał przenosi relocate().
+                    # Po sprzątaniu Zdjecia/ plik w Posortowane/ jest jedyny – wtedy przenosi go relocate().
+                    if sorted_file != Path(photo.current_path) and sorted_root(photo.archive, self.settings) in sorted_file.parents:
                         sorted_file.unlink(missing_ok=True)
                     photo.sorted_path = None
                 relocate(photo, photo.archive, self.settings)

@@ -14,6 +14,8 @@ Interfejs ma siedem zakładek, ułożone w kolejności pracy, oraz stronę **Ust
 
 Oryginalne pliki ZIP nigdy nie są zmieniane.
 
+**Porządki na koniec** (zakładka 1, pod opisem folderów): gdy wszystko jest już w `Posortowane/` i `Filmy/Posortowane/`, możesz usunąć kopie robocze z `Zdjecia/` i `Filmy/Wszystkie/` oraz podglądy (miniatury) w katalogu danych programu. Zdjęcia jeszcze nieposortowane zostają, a `Kosz/`, `Powtorzenia/` i `Nieczytelne/` czekają na Twoją decyzję w zakładce 2. Program pokazuje, ile miejsca faktycznie się zwolni: przy dowiązaniach twardych kopia w `Zdjecia/` to ten sam plik co w `Posortowane/`, więc jej usunięcie tylko porządkuje foldery. Biblioteka, druk i przeglądanie działają dalej na plikach z `Posortowane/`. Sprzątanie jest niedostępne, dopóki program pracuje.
+
 ## Ustawienia w aplikacji
 
 Wszystko, co da się ustawić w `.env` (adresy i modele serwerów AI, folder wyników, katalogi z ZIP-ami, progi duplikatów i twarzy, ponawianie), można też zmienić na stronie **Ustawienia**. Zmiany zapisują się w bazie (tabela `settings`) i mają pierwszeństwo przed `.env`:
@@ -222,6 +224,8 @@ Duplikaty wykrywa SHA-256 (kopie 1:1) oraz odległość Hamminga pHash ≤ `PHOT
 | GET | `/api/videos/summary` | filmy: ile znaleziono, z datą, z miejscem, powtórzenia, foldery, błędy archiwów |
 | GET | `/api/videos?filter=` | lista filmów (`all`, `no_date`, `no_place`, `duplicates`) |
 | POST | `/api/videos/rescan` | przeszukaj wszystkie rozpakowane archiwa jeszcze raz (dochodzą tylko brakujące filmy) |
+| GET | `/api/finish` | co można posprzątać: pliki i rozmiar każdego folderu, ile miejsca się zwolni |
+| POST | `/api/finish` | usuń kopie robocze (`photos`, `videos`) i podglądy (`thumbnails`), `confirm: true` |
 | GET | `/api/library` | liczba dobrych zdjęć wg roku |
 | POST | `/api/library/delete` | usuń trwale wybrane dobre zdjęcia (`{"ids": [...], "confirm": true}`) |
 | GET | `/api/print/formats` | rozmiary odbitek i ich układ na kartce A4 (mm) |
