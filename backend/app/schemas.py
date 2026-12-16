@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Optional
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from .models import ArchiveStatus, DuplicateKind, PhotoStatus
 
@@ -15,6 +15,11 @@ class ArchiveCreate(BaseModel):
 class ArchiveOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
+    @field_validator("skipped_extensions", mode="before")
+    @classmethod
+    def _none_as_empty(cls, value):  # NULL w wierszach sprzed migracji
+        return value or {}
+
     id: int
     path: str
     status: ArchiveStatus
@@ -22,6 +27,7 @@ class ArchiveOut(BaseModel):
     files_total: int
     files_processed: int
     files_skipped: int
+    skipped_extensions: dict[str, int]
     created_at: datetime
     started_at: Optional[datetime]
     finished_at: Optional[datetime]
@@ -91,4 +97,5 @@ class StatsOut(BaseModel):
     photos_total: int
     photos_by_status: dict[PhotoStatus, int]
     duplicates_by_kind: dict[DuplicateKind, int]
+    skipped_extensions: dict[str, int]  # suma ze wszystkich archiwów
     worker: WorkerState

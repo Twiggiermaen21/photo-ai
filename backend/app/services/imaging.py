@@ -117,6 +117,9 @@ def analyze_file(path: Path) -> FileAnalysis:
     result = FileAnalysis(sha256=sha256_file(path), file_size=path.stat().st_size)
     try:
         with Image.open(path) as img:
+            # Pliki wieloklatkowe: NIE wywołujemy seek(). pillow-heif otwiera HEIC od razu na
+            # klatce głównej (primary_index – np. zdjęcie z serii / Live Photo), a dla
+            # MPO/GIF/TIFF klatka 0 jest obrazem głównym. Wszystko poniżej dotyczy tej klatki.
             exif = img.getexif()
             exif_ifd = exif.get_ifd(_IFD_EXIF)
             width, height = img.size

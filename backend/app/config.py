@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import os
+import secrets
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Optional
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 
@@ -24,6 +26,23 @@ class Settings:
     analysis_threads: int = 4
     # Ochrona przed "zip bombami": suma rozmiarów po rozpakowaniu.
     max_archive_uncompressed_bytes: int = 100 * 1024**3
+    # Token wymagany w nagłówku X-API-Token. None -> wygenerowany i zapisany w data/api_token.
+    api_token: Optional[str] = None
+
+    @property
+    def api_token_file(self) -> Path:
+        return self.data_dir / "api_token"
+
+    def resolve_api_token(self) -> str:
+        if self.api_token:
+            return self.api_token
+        path = self.api_token_file
+        if path.is_file() and (token := path.read_text(encoding="utf-8").strip()):
+            return token
+        token = secrets.token_urlsafe(32)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(token, encoding="utf-8")
+        return token
 
     @property
     def workspace_dir(self) -> Path:
@@ -54,4 +73,5 @@ def load_settings() -> Settings:
         max_archive_uncompressed_bytes=int(
             os.environ.get("PHOTOAI_MAX_ARCHIVE_BYTES", Settings.max_archive_uncompressed_bytes)
         ),
+        api_token=os.environ.get("PHOTOAI_API_TOKEN") or None,
     )

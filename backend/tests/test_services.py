@@ -52,6 +52,20 @@ def test_rotated_copy_has_same_phash(tmp_path):
     assert phash_distance(ia.phash, ib.phash) <= 4
 
 
+def test_multi_frame_heic_uses_primary_frame(tmp_path):
+    """HEIC z kilkoma obrazami (seria / Live Photo): liczy się klatka główna, nie pierwsza."""
+    primary, other = smooth_image(3), smooth_image(4, (320, 240))
+    heic = tmp_path / "burst.heic"
+    other.save(heic, save_all=True, append_images=[primary], primary_index=1, quality=90)
+    ref = tmp_path / "primary.png"
+    ref.write_bytes(image_bytes(primary, "PNG"))
+
+    info = analyze_file(heic)
+    assert info.error is None
+    assert (info.width, info.height) == (640, 480)
+    assert phash_distance(info.phash, analyze_file(ref).phash) <= 4
+
+
 @pytest.mark.parametrize(
     "name, expected",
     [("../../evil.jpg", "evil.jpg"), ("C:/Windows/x.jpg", "Windows/x.jpg"), ('a/b:c?.jpg', "a/b_c_.jpg")],
@@ -76,6 +90,7 @@ def test_extract_only_images_and_block_zip_slip(tmp_path):
     names = sorted(f.path.relative_to(dest).as_posix() for f in result.files)
     assert names == ["album/p.png", "escape.jpg"]
     assert result.skipped == 3
+    assert result.skipped_extensions == {".mp4": 1, ".txt": 1, "<systemowe/ukryte>": 1}
     assert not (tmp_path / "escape.jpg").exists()
 
 

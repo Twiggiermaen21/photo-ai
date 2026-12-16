@@ -135,6 +135,7 @@ class IngestWorker:
         for root in (self.settings.extracted_dir, self.settings.duplicates_dir):
             shutil.rmtree(root / str(archive.id), ignore_errors=True)
         archive.files_total = archive.files_processed = archive.files_skipped = 0
+        archive.skipped_extensions = {}
         s.commit()
 
     def _process_archive(self, archive_id: int) -> None:
@@ -151,7 +152,15 @@ class IngestWorker:
                 )
                 archive.files_total = len(result.files)
                 archive.files_skipped = result.skipped
+                archive.skipped_extensions = result.skipped_extensions
                 s.commit()
+                if result.skipped:
+                    log.info(
+                        "Archiwum %s: pominięto %s plików nie-graficznych: %s",
+                        archive.id,
+                        result.skipped,
+                        ", ".join(f"{ext}×{n}" for ext, n in result.skipped_extensions.items()),
+                    )
                 self._ingest_files(s, archive, result.files)
             except _Interrupted:
                 s.rollback()

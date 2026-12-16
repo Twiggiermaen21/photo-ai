@@ -6,10 +6,9 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from app.main import create_app
 from app.models import Archive, DuplicateKind, Photo, PhotoStatus
 
-from .conftest import exif_with, image_bytes, make_zip, smooth_image, wait_for_archives
+from .conftest import exif_with, image_bytes, make_client, make_zip, smooth_image, wait_for_archives
 
 
 def _photos_by_name(client: TestClient) -> dict[str, dict]:
@@ -52,6 +51,7 @@ def test_full_pipeline(client: TestClient, tmp_path: Path, settings):
     assert arch1["status"] == "DONE"
     assert (arch1["files_total"], arch1["files_processed"], arch1["files_skipped"]) == (5, 5, 1)
     assert arch1["photos_by_status"]["NEW"] == 3 and arch1["photos_by_status"]["DUPLICATE"] == 2
+    assert arch1["skipped_extensions"] == {".txt": 1}
 
     p = _photos_by_name(client)
     assert p["A.jpg"]["status"] == "NEW"
@@ -93,6 +93,7 @@ def test_full_pipeline(client: TestClient, tmp_path: Path, settings):
     assert stats["photos_by_status"]["DUPLICATE"] == 4
     assert stats["duplicates_by_kind"] == {"EXACT": 1, "NEAR": 3}
     assert stats["archives_by_status"]["DONE"] == 2
+    assert stats["skipped_extensions"] == {".txt": 1}
     assert stats["worker"]["running"] is True
 
     filtered = client.get("/api/photos", params={"status": "DUPLICATE", "archive_id": a1}).json()
@@ -114,11 +115,11 @@ def test_full_pipeline(client: TestClient, tmp_path: Path, settings):
 
 def test_index_survives_restart(settings, tmp_path: Path):
     zip1, _ = _build_archives(tmp_path)
-    with TestClient(create_app(settings)) as c:
+    with make_client(settings) as c:
         wait_for_archives(c, [c.post("/api/archives", json={"paths": [str(zip1)]}).json()["queued"][0]["id"]])
 
     again = make_zip(tmp_path / "again.zip", {"B_again.png": image_bytes(smooth_image(20), "PNG")})
-    with TestClient(create_app(settings)) as c:
+    with make_client(settings) as c:
         wait_for_archives(c, [c.post("/api/archives", json={"paths": [str(again)]}).json()["queued"][0]["id"]])
         p = _photos_by_name(c)
         assert p["B_again.png"]["duplicate_kind"] == "EXACT"
@@ -152,13 +153,13 @@ def test_failed_archive_and_retry(settings, tmp_path: Path):
 
     tiny = replace(settings, max_archive_uncompressed_bytes=10)
     zip1, _ = _build_archives(tmp_path)
-    with TestClient(create_app(tiny)) as c:
+    with make_client(tiny) as c:
         aid = c.post("/api/archives", json={"paths": [str(zip1)]}).json()["queued"][0]["id"]
         (a,) = wait_for_archives(c, [aid])
         assert a["status"] == "FAILED" and "limit" in a["error"]
         assert c.get("/api/archives", params={"status": "FAILED"}).json()[0]["id"] == aid
 
-    with TestClient(create_app(settings)) as c:
+    with make_client(settings) as c:
         assert c.post(f"/api/archives/{aid}/retry").status_code == 202
         (a,) = wait_for_archives(c, [aid])
         assert a["status"] == "DONE" and a["error"] is None

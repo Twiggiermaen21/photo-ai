@@ -5,6 +5,7 @@ import os
 import re
 import shutil
 import zipfile
+from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path, PurePosixPath
@@ -27,20 +28,33 @@ class ExtractedFile:
     zip_modified_at: Optional[datetime]
 
 
+SYSTEM_FILES_KEY = "<systemowe/ukryte>"
+NO_EXTENSION_KEY = "<brak rozszerzenia>"
+
+
 @dataclass(frozen=True)
 class ExtractionResult:
     files: list[ExtractedFile]
-    skipped: int
+    # Pominięte pliki wg rozszerzenia, np. {".mp4": 12, ".mov": 3} – pod planowanie obsługi wideo.
+    skipped_extensions: dict[str, int]
+
+    @property
+    def skipped(self) -> int:
+        return sum(self.skipped_extensions.values())
 
 
-def _is_image_member(info: zipfile.ZipInfo) -> bool:
-    if info.is_dir():
-        return False
+def classify_member(info: zipfile.ZipInfo) -> str | None:
+    """Zwraca None dla zdjęcia, a dla pliku pomijanego – klucz do statystyki pominięć."""
     parts = PurePosixPath(info.filename.replace("\\", "/")).parts
+    if not parts:
+        return NO_EXTENSION_KEY
     # Śmieci macOS / pliki ukryte
     if any(p == "__MACOSX" or (p.startswith(".") and p not in (".", "..")) for p in parts):
-        return False
-    return PurePosixPath(parts[-1]).suffix.lower() in IMAGE_EXTENSIONS if parts else False
+        return SYSTEM_FILES_KEY
+    suffix = PurePosixPath(parts[-1]).suffix.lower()
+    if suffix in IMAGE_EXTENSIONS:
+        return None
+    return suffix or NO_EXTENSION_KEY
 
 
 def _sanitize_part(part: str) -> str:
@@ -81,8 +95,16 @@ def extract_images(zip_path: Path, dest_dir: Path, max_uncompressed_bytes: int) 
         raise ArchiveError(f"Nie można otworzyć archiwum: {exc}") from exc
 
     with zf:
-        members = [m for m in zf.infolist() if not m.is_dir()]
-        images = [m for m in members if _is_image_member(m)]
+        images: list[zipfile.ZipInfo] = []
+        skipped: Counter[str] = Counter()
+        for member in zf.infolist():
+            if member.is_dir():
+                continue
+            key = classify_member(member)
+            if key is None:
+                images.append(member)
+            else:
+                skipped[key] += 1
         total = sum(m.file_size for m in images)
         if total > max_uncompressed_bytes:
             raise ArchiveError(f"Archiwum po rozpakowaniu ma {total} B (limit {max_uncompressed_bytes} B)")
@@ -107,4 +129,4 @@ def extract_images(zip_path: Path, dest_dir: Path, max_uncompressed_bytes: int) 
                 pass
             extracted.append(ExtractedFile(info.filename, target, modified))
 
-    return ExtractionResult(files=extracted, skipped=len(members) - len(images))
+    return ExtractionResult(files=extracted, skipped_extensions=dict(sorted(skipped.items())))

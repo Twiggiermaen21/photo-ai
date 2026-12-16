@@ -36,13 +36,26 @@ python -m venv .venv
 
 Dokumentacja API: http://127.0.0.1:8000/docs · Testy: `.venv\Scripts\python -m pytest`
 
-> API przyjmuje dowolne ścieżki z dysku serwera – uruchamiaj je tylko na `127.0.0.1`.
+### Token API
+
+API przyjmuje dowolne ścieżki z dysku serwera, więc uruchamiaj je tylko na `127.0.0.1`. Wszystkie endpointy poza `/api/health` wymagają nagłówka `X-API-Token`:
+
+- z `PHOTOAI_API_TOKEN`, a jeśli zmienna nie jest ustawiona – z pliku `backend/data/api_token`, generowanego przy pierwszym starcie;
+- w `/docs` token wpisuje się przyciskiem **Authorize**.
+
+```powershell
+$h = @{ "X-API-Token" = (Get-Content backend\data\api_token) }
+Invoke-RestMethod -Method Post http://127.0.0.1:8000/api/archives -Headers $h `
+  -ContentType application/json -Body '{"paths": ["D:/zdjecia/2019.zip"]}'
+```
+
+Nagłówek niestandardowy plus brak CORS sprawiają, że skrypt na obcej stronie w przeglądarce nie wywoła API (CSRF, DNS rebinding) – nawet bez znajomości tokenu.
 
 ## Etap 1: przepływ
 
 1. `POST /api/archives {"paths": ["D:/zdjecia/2019.zip", ...]}` – archiwum trafia do tabeli `archives` jako `PENDING`. Tabela jest kolejką, więc zlecenia przetrwają restart; przerwane (`PROCESSING`) wracają do kolejki przy starcie.
-2. Worker bierze archiwa po kolei i wypakowuje **tylko pliki graficzne** do `data/workspace/extracted/<archive_id>/`. Inne pliki (txt, wideo, `__MACOSX`) są pomijane i liczone w `files_skipped`.
-3. Dla każdego pliku (równolegle w puli wątków): SHA-256, pHash (64 bit, liczony po uwzględnieniu orientacji EXIF), wymiary, EXIF `DateTimeOriginal`, GPS, aparat.
+2. Worker bierze archiwa po kolei i wypakowuje **tylko pliki graficzne** do `data/workspace/extracted/<archive_id>/`. Inne pliki (txt, wideo, `__MACOSX`) są pomijane: liczone w `files_skipped`, a rozkład wg rozszerzeń (`skipped_extensions`, np. `{".mp4": 12, ".mov": 3}`) trafia do archiwum, logu i sumarycznie do `/api/stats` – pod planowanie modułu wideo.
+3. Dla każdego pliku (równolegle w puli wątków): SHA-256, pHash (64 bit, liczony po uwzględnieniu orientacji EXIF), wymiary, EXIF `DateTimeOriginal`, GPS, aparat. Pliki wieloklatkowe (HEIC z serii/Live Photo) są analizowane po klatce głównej.
 4. Deduplikacja (sekwencyjnie, w kolejności z archiwum):
    - ten sam SHA-256 → `DUPLICATE` / `EXACT`,
    - odległość Hamminga pHash ≤ 4 (`PHOTOAI_PHASH_THRESHOLD`) → `DUPLICATE` / `NEAR`,
@@ -63,7 +76,7 @@ Wyszukiwanie podobnych pHash nie porównuje z całą bazą: indeks w pamięci dz
 | GET | `/api/photos?status=&archive_id=&limit=&offset=` | lista zdjęć |
 | GET | `/api/photos/{id}` | zdjęcie + jego duplikaty |
 | GET | `/api/stats` | stan bazy i workera |
-| GET | `/api/health` | healthcheck |
+| GET | `/api/health` | healthcheck (bez tokenu) |
 
 ## Konfiguracja (zmienne środowiskowe)
 
@@ -74,3 +87,6 @@ Wyszukiwanie podobnych pHash nie porównuje z całą bazą: indeks w pamięci dz
 | `PHOTOAI_PHASH_THRESHOLD` | `4` |
 | `PHOTOAI_ANALYSIS_THREADS` | `min(8, liczba CPU)` |
 | `PHOTOAI_MAX_ARCHIVE_BYTES` | 100 GiB (ochrona przed zip-bombą) |
+| `PHOTOAI_API_TOKEN` | generowany do `<data>/api_token` |
+
+Schemat bazy: nowe kolumny są dodawane automatycznie przy starcie (migracja addytywna w `db.py`). Przy zmianie typów lub usuwaniu kolumn trzeba będzie przejść na Alembic.

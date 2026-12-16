@@ -5,7 +5,7 @@ import enum
 from datetime import datetime, timezone
 from typing import Optional
 
-from sqlalchemy import Enum, Float, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import JSON, Enum, Float, ForeignKey, Index, Integer, String, Text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -54,6 +54,8 @@ class Archive(Base):
     files_total: Mapped[int] = mapped_column(Integer, default=0)      # zdjęcia w archiwum
     files_processed: Mapped[int] = mapped_column(Integer, default=0)
     files_skipped: Mapped[int] = mapped_column(Integer, default=0)    # pliki nie-graficzne
+    # Pominięte pliki wg rozszerzenia, np. {".mp4": 12, ".mov": 3, "<systemowe/ukryte>": 4}
+    skipped_extensions: Mapped[Optional[dict[str, int]]] = mapped_column(JSON, default=dict)
 
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
     started_at: Mapped[Optional[datetime]]

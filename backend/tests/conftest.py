@@ -69,12 +69,21 @@ def settings(tmp_path: Path) -> Settings:
         database_url=f"sqlite:///{(data / 'test.db').as_posix()}",
         phash_threshold=4,
         analysis_threads=2,
+        api_token=TEST_TOKEN,
     )
+
+
+TEST_TOKEN = "test-token"
+
+
+def make_client(settings: Settings, token: str | None = TEST_TOKEN) -> TestClient:
+    headers = {"X-API-Token": token} if token else {}
+    return TestClient(create_app(settings), headers=headers)
 
 
 @pytest.fixture
 def client(settings: Settings):
-    with TestClient(create_app(settings)) as c:
+    with make_client(settings) as c:
         yield c
 
 
