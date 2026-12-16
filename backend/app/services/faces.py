@@ -16,7 +16,7 @@ from typing import Optional, Protocol
 
 import httpx
 import numpy as np
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from ..config import AIEndpoint
@@ -182,24 +182,115 @@ class ClusterResult:
     unassigned: int
 
 
+def dbscan_cosine(
+    x: np.ndarray, eps: float, min_samples: int, budget_bytes: int = 48 * 1024**2
+) -> np.ndarray:
+    """DBSCAN (metryka kosinusowa) o stałym zużyciu pamięci, wynik jak sklearn.cluster.DBSCAN.
+
+    sklearn trzyma listy wszystkich sąsiadów każdego punktu – gdy jedna osoba jest na
+    12 000 zdjęć, to ~144 mln par i ponad 2 GB RAM. Tu macierz podobieństw liczymy
+    porcjami wierszy, a klastry (spójne składowe grafu rdzeni) łączymy od razu przez
+    connected_components, bez zapamiętywania par. Pamięć: ~budget_bytes + O(n).
+
+    x – wiersze L2-znormalizowane (odległość kosinusowa = 1 - iloczyn skalarny).
+    Zwraca etykiety 0..k-1 (kolejność pierwszego wystąpienia) i -1 dla szumu.
+    """
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+
+    n = len(x)
+    if n == 0:
+        return np.empty(0, dtype=np.int64)
+    x = np.ascontiguousarray(x, dtype=np.float32)
+    threshold = np.float32(1.0 - eps)
+    # na komórkę porcji, w najgorszym razie (wszyscy sąsiadami): podobieństwo float32 + maska
+    # + indeksy pary (2 x int64) + ich składowe (2 x int64) + kopia do unique ≈ 56 B
+    rows_per_chunk = int(max(16, min(n, budget_bytes // max(1, n * 56))))
+
+    def chunks():
+        for start in range(0, n, rows_per_chunk):
+            stop = min(n, start + rows_per_chunk)
+            yield start, stop, (x[start:stop] @ x.T) >= threshold
+
+    # Rdzeń: co najmniej min_samples punktów w promieniu eps (łącznie z samym sobą).
+    if min_samples <= 2:
+        core = None  # liczymy w tym samym przebiegu: krawędź i≠j oznacza, że oba końce są rdzeniami
+    else:
+        counts = np.zeros(n, dtype=np.int64)
+        for start, stop, mask in chunks():
+            counts[start:stop] = mask.sum(axis=1)
+        core = counts >= min_samples
+
+    comp = np.arange(n)                       # bieżąca składowa każdego punktu
+    is_core = np.zeros(n, dtype=bool) if core is None else core
+    border_of = np.full(n, -1, dtype=np.int64)  # dla punktów brzegowych: sąsiedni rdzeń
+    for start, stop, mask in chunks():
+        rows_idx = np.arange(start, stop)
+        if core is None:
+            row_counts = mask.sum(axis=1)
+            is_core[start:stop] = row_counts >= min_samples
+            edges = mask
+        else:
+            edges = mask & core[None, :] & core[start:stop, None]
+            # brzeg: nie-rdzeń z rdzeniem w sąsiedztwie -> klaster pierwszego takiego rdzenia
+            non_core = ~core[start:stop]
+            if non_core.any():
+                near_core = mask[non_core] & core[None, :]
+                has = near_core.any(axis=1)
+                border_of[rows_idx[non_core][has]] = near_core[has].argmax(axis=1)
+        r, c = np.nonzero(edges)
+        a, b = comp[r + start], comp[c]
+        keep = a != b
+        if keep.any():
+            pairs = np.unique(np.stack([a[keep], b[keep]], axis=1), axis=0)
+            graph = coo_matrix((np.ones(len(pairs), dtype=np.int8), (pairs[:, 0], pairs[:, 1])), shape=(n, n))
+            _, merged = connected_components(graph, directed=False)
+            comp = merged[comp]
+        del mask, edges, r, c, a, b
+
+    labels = np.full(n, -1, dtype=np.int64)
+    mapping: dict[int, int] = {}
+    for i in np.flatnonzero(is_core):
+        labels[i] = mapping.setdefault(int(comp[i]), len(mapping))
+    for i in np.flatnonzero((border_of >= 0) & ~is_core):
+        labels[i] = labels[border_of[i]]
+    return labels
+
+
+def _load_embeddings(session: Session) -> tuple[np.ndarray, list[Optional[int]], np.ndarray]:
+    """Embeddingi prosto do jednej macierzy float32 (strumieniowo, bez listy blobów w RAM)."""
+    total = session.scalar(select(func.count()).select_from(Face)) or 0
+    ids = np.empty(total, dtype=np.int64)
+    matrix = np.empty((total, EMBEDDING_DIM), dtype=np.float32)
+    previous: list[Optional[int]] = []
+    i = 0
+    result = session.execute(
+        select(Face.id, Face.person_id, Face.embedding).order_by(Face.id).execution_options(yield_per=2000)
+    )
+    for row in result:
+        if i >= total:  # twarze dopisane w trakcie – złapie je następny przebieg
+            break
+        ids[i] = row.id
+        matrix[i] = from_blob(row.embedding)
+        previous.append(row.person_id)
+        i += 1
+    return ids[:i], previous, matrix[:i]
+
+
 def cluster_faces(session: Session, eps: float, min_samples: int) -> ClusterResult:
-    """Grupuje wszystkie twarze w osoby (DBSCAN, metryka kosinusowa).
+    """Grupuje wszystkie twarze w osoby (DBSCAN, metryka kosinusowa, stała pamięć).
 
     Numery osób są stabilne: nowy klaster przejmuje ID osoby, do której należała
     większość jego twarzy w poprzednim przebiegu. Twarze "szum" (-1) nie mają osoby.
     """
-    from sklearn.cluster import DBSCAN
-
-    rows = session.execute(select(Face.id, Face.person_id, Face.embedding).order_by(Face.id)).all()
-    if not rows:
+    ids, previous, matrix = _load_embeddings(session)
+    if not len(ids):
         session.execute(delete(Person))
         session.commit()
         return ClusterResult(0, 0, 0)
 
-    ids = np.array([r.id for r in rows])
-    previous = [r.person_id for r in rows]
-    matrix = np.vstack([from_blob(r.embedding) for r in rows])
-    labels = DBSCAN(eps=eps, min_samples=min_samples, metric="cosine", algorithm="brute").fit_predict(matrix)
+    labels = dbscan_cosine(matrix, eps=eps, min_samples=min_samples)
+    del matrix
 
     # Najpierw największe klastry – one mają pierwszeństwo do "swoich" starych ID.
     clusters = [lab for lab, _ in Counter(lab for lab in labels if lab != -1).most_common()]

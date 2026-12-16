@@ -108,6 +108,26 @@ Oba modele to dowolne modele wizyjne udostępniane przez API zgodne z OpenAI (`/
 - Odpowiedź jest wymuszana jako JSON przez `response_format` z `json_schema`. Gdy serwer tego nie obsługuje, aplikacja przełącza się na sam prompt i parsuje odpowiedź.
 - Gdy serwer AI przestaje odpowiadać (np. zerwany LAN albo wyłączony komputer z GPU), żądanie jest ponawiane z rosnącym odstępem, a potem etap robi przerwę i wraca sam. Postęp jest zapisany w bazie, więc nic nie ginie.
 
+## Słaby komputer (np. laptop z 4 GB RAM)
+
+Program bez modeli AI jest lekki. Zmierzone zużycie pamięci:
+
+| Co | RAM |
+|---|---|
+| program po starcie | ok. 90 MB |
+| + baza miast do GPS (ładowana przy pierwszym zdjęciu z GPS) | ok. 235 MB |
+| + rozpakowanie (4 zdjęcia 12 Mpx naraz) | ok. 260 MB |
+| grupowanie 30 000 twarzy (w tym jedna osoba na 12 000) | szczyt ok. 245 MB, ok. 11 s |
+| PostgreSQL | ok. 100–150 MB |
+
+Wskazówki:
+
+- **System:** użyj Linuksa. Docker Desktop na Windowsie sam zajmuje 1–2 GB.
+- **Przeglądarka:** otwieraj UI z innego urządzenia w sieci (`APP_BIND=0.0.0.0`), zamiast trzymać Chrome na tym samym laptopie.
+- **Wątki:** ustaw `PHOTOAI_ANALYSIS_THREADS=2`.
+- **Grupowanie twarzy:** przy dużej liczbie twarzy program przelicza osoby rzadziej (co 10% nowych twarzy) i zawsze na końcu kolejki.
+- **Dysk:** rozpakowane zdjęcia zajmują tyle, co zawartość ZIP-ów. Folder wyników (`OUTPUT_DIR`) można ustawić na dysk zewnętrzny.
+
 ## Uruchomienie bez Dockera (programowanie)
 
 ```bash

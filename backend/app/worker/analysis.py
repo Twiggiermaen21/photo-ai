@@ -24,7 +24,8 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 ANALYSIS_STATUSES = (PhotoStatus.PHOTO, PhotoStatus.KEPT)
-CLUSTER_EVERY_FACES = 300  # przy długiej kolejce grupuj osoby co tyle nowych twarzy
+CLUSTER_EVERY_FACES = 300  # przy długiej kolejce grupuj osoby co tyle nowych twarzy...
+CLUSTER_EVERY_FRACTION = 0.1  # ...ale nie częściej niż co 10% wszystkich (przebieg kosztuje O(n²))
 
 
 @dataclass
@@ -138,7 +139,9 @@ class AnalysisWorker(BackgroundStage):
             if isinstance(r, BaseException):
                 raise r
         queue_drained = not await asyncio.to_thread(self._next_batch)
-        if self._new_faces and (queue_drained or self._new_faces >= CLUSTER_EVERY_FACES):
+        total = self.last_cluster.faces if self.last_cluster else 0
+        every = max(CLUSTER_EVERY_FACES, int(total * CLUSTER_EVERY_FRACTION))
+        if self._new_faces and (queue_drained or self._new_faces >= every):
             self.current = "grupowanie osób"
             await asyncio.to_thread(self.recluster)
         return True

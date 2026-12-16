@@ -4,6 +4,7 @@ import random
 import zipfile
 from datetime import datetime
 
+import numpy as np
 import pytest
 
 from app.services.dedup import DuplicateIndex
@@ -128,3 +129,56 @@ def test_index_near_search_matches_brute_force():
             assert found is not None and (found.distance, found.photo_id) == brute
         else:
             assert found is None
+
+
+# --- grupowanie twarzy: DBSCAN o stałej pamięci ------------------------------------------
+
+
+def _faces_like(seed: int, people: int, n: int, spread: float, dominant: int = 0):
+    rng = np.random.default_rng(seed)
+    centers = rng.normal(size=(people, 512))
+    centers /= np.linalg.norm(centers, axis=1, keepdims=True)
+    who = np.concatenate([np.zeros(dominant, int), rng.integers(0, people, n - dominant)])
+    x = centers[who] + rng.normal(scale=spread, size=(n, 512))
+    # trochę "szumu": pojedyncze obce twarze
+    x[: n // 20] = rng.normal(size=(n // 20, 512))
+    return (x / np.linalg.norm(x, axis=1, keepdims=True)).astype(np.float32)
+
+
+def _same_partition(a, b) -> bool:
+    """Te same grupy (numeracja może się różnić) i ten sam szum."""
+    if not np.array_equal(a == -1, b == -1):
+        return False
+    pairs = {(int(x), int(y)) for x, y in zip(a, b) if x != -1}
+    return len({x for x, _ in pairs}) == len(pairs) == len({y for _, y in pairs})
+
+
+@pytest.mark.parametrize("min_samples", [2, 3, 5])
+@pytest.mark.parametrize("spread", [0.02, 0.035])  # 0.035: klastry "stykają się" – sprawdza łączenie łańcuchowe
+def test_dbscan_cosine_matches_sklearn(min_samples, spread):
+    from sklearn.cluster import DBSCAN
+
+    from app.services.faces import dbscan_cosine
+
+    x = _faces_like(1, people=40, n=1500, spread=spread, dominant=400)
+    ref = DBSCAN(eps=0.5, min_samples=min_samples, metric="cosine", algorithm="brute").fit_predict(x)
+    # mały budżet -> wiele porcji: sprawdza łączenie klastrów między porcjami
+    got = dbscan_cosine(x, eps=0.5, min_samples=min_samples, budget_bytes=200_000)
+    if min_samples <= 2:
+        assert _same_partition(ref, got)
+    else:
+        # punkty brzegowe przy dwóch klastrach mogą trafić do dowolnego z nich – porównujemy rdzenie
+        assert np.array_equal(ref == -1, got == -1)
+        sims = x @ x.T >= 0.5
+        core = sims.sum(axis=1) >= min_samples
+        assert _same_partition(np.where(core, ref, -1), np.where(core, got, -1))
+    assert got.max() + 1 == len(set(got) - {-1})  # etykiety 0..k-1
+
+
+def test_dbscan_cosine_edge_cases():
+    from app.services.faces import dbscan_cosine
+
+    assert dbscan_cosine(np.empty((0, 512), np.float32), 0.5, 2).shape == (0,)
+    one = _faces_like(2, people=1, n=40, spread=0.01)[:1]
+    assert dbscan_cosine(one, 0.5, 2).tolist() == [-1]
+    assert dbscan_cosine(one, 0.5, 1).tolist() == [0]  # min_samples=1: każdy punkt to klaster
