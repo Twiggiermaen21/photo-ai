@@ -1,0 +1,115 @@
+from __future__ import annotations
+
+import random
+import zipfile
+from datetime import datetime
+
+import pytest
+
+from app.services.dedup import DuplicateIndex
+from app.services.extractor import ArchiveError, extract_images, safe_relative_path
+from app.services.imaging import analyze_file, phash_distance
+
+from .conftest import exif_with, image_bytes, make_zip, smooth_image
+
+
+def test_analyze_reads_exif_date_gps_and_camera(tmp_path):
+    path = tmp_path / "a.jpg"
+    path.write_bytes(
+        image_bytes(
+            smooth_image(1),
+            exif=exif_with(date="2021:07:15 14:30:00", gps=(52.2297, -21.0122), make="TestCam"),
+        )
+    )
+    info = analyze_file(path)
+    assert info.error is None
+    assert info.taken_at == datetime(2021, 7, 15, 14, 30)
+    assert info.gps_latitude == pytest.approx(52.2297, abs=1e-4)
+    assert info.gps_longitude == pytest.approx(-21.0122, abs=1e-4)
+    assert info.gps_altitude == pytest.approx(120.5)
+    assert info.camera_make == "TestCam"
+    assert (info.width, info.height) == (640, 480)
+    assert len(info.sha256) == 64 and len(info.phash) == 16
+
+
+def test_analyze_corrupt_image_keeps_sha_and_reports_error(tmp_path):
+    path = tmp_path / "broken.jpg"
+    path.write_bytes(b"\xff\xd8\xff\xe0 to nie jest jpeg")
+    info = analyze_file(path)
+    assert info.sha256 and info.phash is None and info.error
+
+
+def test_rotated_copy_has_same_phash(tmp_path):
+    """Obrót przez tag Orientation vs. fizycznie obrócone piksele -> ten sam pHash."""
+    img = smooth_image(2)
+    a, b = tmp_path / "a.png", tmp_path / "b.jpg"
+    a.write_bytes(image_bytes(img.rotate(-90, expand=True), "PNG"))
+    exif = exif_with()
+    exif[0x0112] = 6  # obróć o 90° w prawo przy wyświetlaniu
+    b.write_bytes(image_bytes(img, exif=exif, quality=95))
+    ia, ib = analyze_file(a), analyze_file(b)
+    assert (ib.width, ib.height) == (480, 640)
+    assert phash_distance(ia.phash, ib.phash) <= 4
+
+
+@pytest.mark.parametrize(
+    "name, expected",
+    [("../../evil.jpg", "evil.jpg"), ("C:/Windows/x.jpg", "Windows/x.jpg"), ('a/b:c?.jpg', "a/b_c_.jpg")],
+)
+def test_safe_relative_path(name, expected):
+    assert safe_relative_path(name).as_posix() == expected
+
+
+def test_extract_only_images_and_block_zip_slip(tmp_path):
+    zp = make_zip(
+        tmp_path / "x.zip",
+        {
+            "../../escape.jpg": b"1",
+            "album/p.png": b"2",
+            "notes.txt": b"3",
+            "__MACOSX/album/._p.png": b"4",
+            "video.mp4": b"5",
+        },
+    )
+    dest = tmp_path / "out"
+    result = extract_images(zp, dest, 10**9)
+    names = sorted(f.path.relative_to(dest).as_posix() for f in result.files)
+    assert names == ["album/p.png", "escape.jpg"]
+    assert result.skipped == 3
+    assert not (tmp_path / "escape.jpg").exists()
+
+
+def test_extract_rejects_oversized_archive(tmp_path):
+    zp = make_zip(tmp_path / "x.zip", {"a.jpg": b"0" * 1000})
+    with pytest.raises(ArchiveError):
+        extract_images(zp, tmp_path / "out", 100)
+
+
+def test_extract_bad_zip(tmp_path):
+    bad = tmp_path / "bad.zip"
+    bad.write_bytes(b"nope")
+    with pytest.raises(ArchiveError):
+        extract_images(bad, tmp_path / "out", 100)
+    assert not zipfile.is_zipfile(bad)
+
+
+def test_index_near_search_matches_brute_force():
+    rng = random.Random(0)
+    index = DuplicateIndex(threshold=4)
+    hashes = {}
+    for pid in range(1, 2001):
+        h = rng.getrandbits(64)
+        hashes[pid] = h
+        index.add(pid, f"sha{pid}", f"{h:016x}")
+    for _ in range(300):
+        base = hashes[rng.randrange(1, 2001)]
+        flips = rng.sample(range(64), rng.randrange(0, 7))
+        q = base
+        for bit in flips:
+            q ^= 1 << bit
+        brute = min(((bin(q ^ h).count("1"), pid) for pid, h in hashes.items()))
+        found = index.find_near(f"{q:016x}")
+        if brute[0] <= 4:
+            assert found is not None and (found.distance, found.photo_id) == brute
+        else:
+            assert found is None

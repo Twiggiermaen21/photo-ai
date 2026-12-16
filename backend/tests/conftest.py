@@ -1,0 +1,88 @@
+from __future__ import annotations
+
+import random
+import time
+import zipfile
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from PIL import Image
+from PIL.TiffImagePlugin import IFDRational
+
+from app.config import Settings
+from app.main import create_app
+
+
+def smooth_image(seed: int, size: tuple[int, int] = (640, 480)) -> Image.Image:
+    """Gładki, losowy obraz – stabilny pHash, różny dla różnych ziaren."""
+    rng = random.Random(seed)
+    small = Image.new("RGB", (6, 6))
+    small.putdata([tuple(rng.randrange(256) for _ in range(3)) for _ in range(36)])
+    return small.resize(size, Image.BICUBIC)
+
+
+def exif_with(date: str | None = None, gps: tuple[float, float] | None = None, make: str | None = None) -> Image.Exif:
+    exif = Image.Exif()
+    if make:
+        exif[0x010F] = make
+        exif[0x0110] = "Model X"
+    if date:
+        exif.get_ifd(0x8769)[0x9003] = date
+    if gps:
+        lat, lon = gps
+        g = exif.get_ifd(0x8825)
+
+        def dms(v: float):
+            v = abs(v)
+            d = int(v)
+            m = int((v - d) * 60)
+            s = round((v - d - m / 60) * 3600, 2)
+            return (IFDRational(d, 1), IFDRational(m, 1), IFDRational(int(s * 100), 100))
+
+        g[1], g[2] = ("N" if lat >= 0 else "S"), dms(lat)
+        g[3], g[4] = ("E" if lon >= 0 else "W"), dms(lon)
+        g[5], g[6] = b"\x00", IFDRational(1205, 10)
+    return exif
+
+
+def image_bytes(img: Image.Image, fmt: str = "JPEG", **kwargs) -> bytes:
+    import io
+
+    buf = io.BytesIO()
+    img.save(buf, fmt, **kwargs)
+    return buf.getvalue()
+
+
+def make_zip(path: Path, entries: dict[str, bytes]) -> Path:
+    with zipfile.ZipFile(path, "w") as zf:
+        for name, data in entries.items():
+            zf.writestr(name, data)
+    return path
+
+
+@pytest.fixture
+def settings(tmp_path: Path) -> Settings:
+    data = tmp_path / "data"
+    return Settings(
+        data_dir=data,
+        database_url=f"sqlite:///{(data / 'test.db').as_posix()}",
+        phash_threshold=4,
+        analysis_threads=2,
+    )
+
+
+@pytest.fixture
+def client(settings: Settings):
+    with TestClient(create_app(settings)) as c:
+        yield c
+
+
+def wait_for_archives(client: TestClient, ids: list[int], timeout: float = 30.0) -> list[dict]:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        items = [client.get(f"/api/archives/{i}").json() for i in ids]
+        if all(a["status"] in ("DONE", "FAILED") for a in items):
+            return items
+        time.sleep(0.05)
+    raise AssertionError(f"Archiwa nie skończyły się w {timeout}s: {items}")
