@@ -138,7 +138,7 @@ class StatsOut(BaseModel):
 
 
 class StageOut(BaseModel):
-    name: Literal["ingest", "triage", "analysis", "recheck"]
+    name: Literal["ingest", "triage", "analysis", "recheck", "videos"]
     enabled: bool
     running: bool
     current: Optional[str]          # aktualnie przetwarzany plik
@@ -300,3 +300,55 @@ class PrintFormat(BaseModel):
     per_page: int
     origin_x: float
     origin_y: float
+
+
+class VideoOut(BaseModel):
+    id: int
+    archive_id: int
+    archive_name: str
+    name: str
+    path_in_archive: str
+    folder: Optional[str]        # gdzie leży w Filmy/, np. Posortowane/2019/07/krakow
+    sorted_path: Optional[str]   # pełna ścieżka (jak na komputerze, także w Dockerze)
+    file_size: int
+    taken_at: Optional[datetime]
+    date_source: Optional[str]
+    location_name: Optional[str]
+    gps_latitude: Optional[float]
+    gps_longitude: Optional[float]
+    duration_s: Optional[float]
+    width: Optional[int]
+    height: Optional[int]
+    duplicate_of_id: Optional[int]
+    duplicate_of_name: Optional[str]
+    error: Optional[str]
+
+
+class VideoPage(BaseModel):
+    total: int
+    limit: int
+    offset: int
+    items: list[VideoOut]
+
+
+class VideoArchiveError(BaseModel):
+    archive_id: int
+    name: str
+    error: str
+
+
+class VideoSummary(BaseModel):
+    enabled: bool
+    timezone: str
+    archives_done: int       # rozpakowane archiwa
+    archives_scanned: int    # z nich przeszukane pod kątem filmów
+    archives_waiting: int
+    videos: int              # filmy wypakowane (bez powtórzeń)
+    duplicates: int          # pominięte, bo identyczny film już jest
+    with_date: int
+    with_place: int
+    without_date: int
+    total_bytes: int
+    moved: int               # dysk bez dowiązań twardych: film tylko w Posortowane
+    folders: list[str]       # foldery Filmy/ (jak na komputerze)
+    errors: list[VideoArchiveError]

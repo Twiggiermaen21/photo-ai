@@ -2,13 +2,14 @@
 
 Aplikacja do uporządkowania dużego archiwum zdjęć (np. eksportów z Google Photos albo kopii telefonów spakowanych do ZIP-ów). Wszystko działa w Twojej sieci, bez chmury. Program jest lekki i może stać np. na serwerze NAS. Ciężkie modele AI działają na innej maszynie z GPU: modele językowo-wizyjne w LM Studio albo llama-server, a rozpoznawanie twarzy w dołączonym serwerze [face-server/](face-server/) (insightface).
 
-Interfejs ma pięć zakładek, ułożone w kolejności pracy, oraz stronę **Ustawienia**:
+Interfejs ma sześć zakładek, ułożone w kolejności pracy, oraz stronę **Ustawienia**:
 
 1. **Rozpakowanie.** Przeglądasz katalog na serwerze, zaznaczasz archiwa ZIP i dodajesz je do kolejki. Archiwa są rozpakowywane po kolei do folderu wyników z `.env`. Przy rozpakowaniu liczę SHA-256 i pHash, odczytuję EXIF, a identyczne i niemal identyczne zdjęcia odkładam do `Powtorzenia/`.
 2. **Odsiew śmieci.** Szybki model VLM ocenia każde zdjęcie. Zrzuty czatów, zdjęcia kartek, paragonów i pustych stron oraz memy trafiają do `Kosz/`. W poczekalni przeglądasz je razem z powtórzeniami. Pomyłki przywracasz przyciskiem **Zachowaj**, a resztę usuwasz na dobre po potwierdzeniu.
 3. **Porządkowanie.** Dla czystych zdjęć odczytuję datę z EXIF i miejsce z GPS (offline, GeoNames), a gdy zdjęcie nie ma GPS, dokładny model nazywa scenerię. Twarze wykrywa serwer twarzy na maszynie z GPU, a program grupuje je w osoby (DBSCAN). Przycisk **Utwórz foldery** układa zdjęcia w `Posortowane/Rok/Miesiąc/Miejsce_lub_sceneria/` oraz `Posortowane/Osoby/Osoba_N/`.
 4. **Drugi przegląd.** Zdjęcia, które przeszły odsiew, przechodzą jeszcze raz przez dokładny model, tym razem ustawiony na wyłapywanie śmieci: białych kartek, pustych ekranów, zrzutów ekranu, czatów z Messengera, dużych napisów i memów. Zdjęcie trafia do `Kosz/` (i znika z `Posortowane/`), gdy model jest pewny co najmniej na `PHOTOAI_RECHECK_MIN_CONFIDENCE` (domyślnie 0,75). Zdjęcia oznaczone **Zachowaj** są pomijane. Znalezione pliki czekają w poczekalni zakładki 2 pod filtrem **Z drugiego przeglądu**; nic nie jest usuwane bez potwierdzenia.
 5. **Druk.** Wybierasz zdjęcia (z filtrem osoby i archiwum) i liczbę odbitek, a program układa je na kartkach A4 do wydruku na zwykłej drukarce: 10 × 15 cm (2 na kartce), 9 × 13 cm (4) albo 13 × 18 cm (2). Zdjęcia są obracane do orientacji odbitki i przycinane do formatu albo zostawiane w całości z białym paskiem. Odbitki stykają się krawędziami, a kreski cięcia leżą na marginesach. Wynikiem jest PDF w dokładnych wymiarach (300 dpi), który drukuje się w skali 100% (nie „Dopasuj do strony”).
+6. **Filmy.** Po rozpakowaniu zdjęć program przeszukuje te same ZIP-y pod kątem filmów (`.mp4`, `.mov`, `.3gp`, `.avi`, `.mkv` i inne) – bez AI. Każdy film trafia raz do `Filmy/Wszystkie/` (identyczne filmy z innych ZIP-ów są pomijane), a potem do `Filmy/Posortowane/Rok/Miesiąc/Miejscowość/` jako dowiązanie twarde. Datę bierze z metadanych iPhone'a, z plików `.json` Google Takeout, z nazwy pliku (`VID_20190712_143300.mp4`, `PXL_…`, `VID-20190712-WA0001.mp4`) albo z nagłówka MP4; miejsce – z GPS w pliku lub w Takeout, przez tę samą offline'ową bazę GeoNames co zdjęcia. Filmy bez daty lądują w `Posortowane/Bez_daty/`. Gdy dysk nie obsługuje dowiązań twardych (pendrive z exFAT/FAT32), film jest przenoszony do `Posortowane/` zamiast kopiowany.
 
 Oryginalne pliki ZIP nigdy nie są zmieniane.
 
@@ -124,6 +125,8 @@ Oba modele to dowolne modele wizyjne udostępniane przez API zgodne z OpenAI (`/
 | `PHOTOAI_TRIAGE_CONCURRENCY`, `PHOTOAI_ANALYSIS_CONCURRENCY` | równoległe żądania | `2`, `1` |
 | `PHOTOAI_TRIAGE_MAX_SIDE`, `PHOTOAI_ANALYSIS_MAX_SIDE` | dłuższy bok obrazu wysyłanego do modelu | `768`, `1024` |
 | `PHOTOAI_TRIAGE_ENABLED`, `PHOTOAI_ANALYSIS_ENABLED`, `PHOTOAI_FACES_ENABLED` | wyłączenie etapu | `true` |
+| `PHOTOAI_VIDEOS_ENABLED` | zakładka 6: szukanie filmów w archiwach | `true` |
+| `PHOTOAI_TIMEZONE` | strefa, na którą przeliczam czas nagrania filmów zapisany w UTC | `Europe/Warsaw` |
 | `PHOTOAI_RECHECK_MIN_CONFIDENCE` | zakładka 4: minimalna pewność modelu, żeby przenieść zdjęcie do kosza | `0.75` |
 
 - Obrazy są zmniejszane w pamięci, a pliki na dysku zostają nietknięte.
@@ -215,6 +218,9 @@ Duplikaty wykrywa SHA-256 (kopie 1:1) oraz odległość Hamminga pHash ≤ `PHOT
 | GET | `/api/recheck` | stan drugiego przeglądu: ile sprawdzono, ile znaleziono śmieci |
 | POST | `/api/recheck/start` | sprawdź dobre zdjęcia (`{"only_unchecked": true}` – tylko niesprawdzone) |
 | POST | `/api/recheck/stop` | wyczyść kolejkę drugiego przeglądu |
+| GET | `/api/videos/summary` | filmy: ile znaleziono, z datą, z miejscem, powtórzenia, foldery, błędy archiwów |
+| GET | `/api/videos?filter=` | lista filmów (`all`, `no_date`, `no_place`, `duplicates`) |
+| POST | `/api/videos/rescan` | przeszukaj wszystkie rozpakowane archiwa jeszcze raz (dochodzą tylko brakujące filmy) |
 | GET | `/api/print/formats` | rozmiary odbitek i ich układ na kartce A4 (mm) |
 | POST | `/api/print/pdf` | PDF z odbitkami (`items: [{id, copies}]`, `format`: `10x15`/`9x13`/`13x18`, `fit`: `fill`/`fit`, `cut_marks`) |
 | GET | `/api/review?filter=`, `/counts`, `/ids` | poczekalnia (`all`, `SCREENSHOT_CHAT`, `DOCUMENT_NOTE`, `MEME_OTHER`, `DUPLICATE`, `UNREADABLE`, `RECHECK`) |
@@ -260,9 +266,9 @@ photo-ai/
 │   ├── models.py        tabele: archives, photos, persons, faces, app_state, settings
 │   ├── api/             endpointy REST
 │   ├── services/        rozpakowanie, hashe/EXIF, duplikaty, VLM, twarze, układ folderów
-│   └── worker/          etapy w tle: ingest → triage → analysis, recheck (drugi przegląd)
+│   └── worker/          etapy w tle: ingest → triage → analysis, recheck (drugi przegląd), videos (filmy)
 ├── face-server/         serwer twarzy (insightface) dla maszyny z GPU
-├── frontend/src/        React + Vite + Tailwind: App.tsx, views/{Extract,Cleanup,Organize,Recheck,PrintSheets,Settings}.tsx
+├── frontend/src/        React + Vite + Tailwind: App.tsx, views/{Extract,Cleanup,Organize,Recheck,PrintSheets,Videos,Settings}.tsx
 ├── Dockerfile
 └── docker-compose.yml
 ```

@@ -28,7 +28,7 @@ class Field:
     env: tuple[str, ...]         # zmienne środowiskowe (pierwsza to ta z .env.example)
     label: str
     group: str
-    kind: str                    # text | host | int | float | bool | path | paths | secret | model
+    kind: str                    # text | host | int | float | bool | path | paths | secret | model | timezone
     help: str = ""
     min: Optional[float] = None
     max: Optional[float] = None
@@ -53,6 +53,7 @@ GROUPS = (
     ("triage", "Odsiew śmieci", "Zakładka 2: szybki model VLM w LM Studio / llama-server."),
     ("analysis", "Miejsca i sceneria", "Zakładka 3: dokładny model VLM nazywa scenerię zdjęć bez GPS."),
     ("recheck", "Drugi przegląd", "Zakładka 4: dobre zdjęcia jeszcze raz przez model od scenerii, nastawiony na śmieci."),
+    ("videos", "Filmy", "Zakładka 6: filmy z archiwów ZIP, ułożone wg daty i miejsca – bez AI."),
     ("faces", "Twarze i osoby", "Zakładka 3: serwer twarzy (face-server) i grupowanie twarzy w osoby."),
     ("network", "Połączenie z serwerami AI", "Ponawianie, gdy sieć albo serwer AI chwilowo nie odpowiada."),
 )
@@ -119,6 +120,12 @@ FIELDS: tuple[Field, ...] = (
     Field("recheck_min_confidence", ("PHOTOAI_RECHECK_MIN_CONFIDENCE",), "Pewność potrzebna do kosza", "recheck", "float",
           "Zdjęcie trafia do kosza tylko, gdy model jest co najmniej tak pewny, że to śmieć (0–1). "
           "Większa wartość = mniej pomyłek, ale część śmieci zostanie.", min=0.3, max=1),
+    # --- Filmy ---
+    Field("videos_enabled", ("PHOTOAI_VIDEOS_ENABLED",), "Szukanie filmów włączone", "videos", "bool",
+          "Po rozpakowaniu zdjęć program przeszukuje te same ZIP-y pod kątem filmów.", stages=frozenset({"videos"})),
+    Field("timezone", ("PHOTOAI_TIMEZONE",), "Strefa czasowa", "videos", "timezone",
+          "Filmy i Google Takeout zapisują czas nagrania w UTC – do folderów miesięcy przeliczam go na tę strefę, "
+          "np. Europe/Warsaw. Dotyczy filmów znalezionych po zmianie."),
     # --- Twarze ---
     Field("faces_enabled", ("PHOTOAI_FACES_ENABLED",), "Rozpoznawanie twarzy włączone", "faces", "bool", stages=ANA),
     *_endpoint_fields("faces", "faces", ANA, "serwerem twarzy", faces=True),
@@ -281,6 +288,14 @@ def parse(field: Field, raw: Any) -> Any:
         return path.resolve()
     text = str(raw if raw is not None else "").strip()
     if k == "secret":
+        return text
+    if k == "timezone":
+        from zoneinfo import ZoneInfo
+
+        try:
+            ZoneInfo(text)
+        except Exception:
+            raise ValueError("Nieznana strefa czasowa – wpisz np. Europe/Warsaw") from None
         return text
     if not text:
         raise ValueError("Pole nie może być puste")

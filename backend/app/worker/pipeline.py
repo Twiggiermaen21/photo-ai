@@ -16,6 +16,7 @@ from .base import BackgroundStage
 from .ingest import IngestWorker
 from .recheck import RecheckWorker
 from .triage import TriageWorker
+from .videos import VideoWorker
 
 log = logging.getLogger(__name__)
 
@@ -47,11 +48,14 @@ class Pipeline:
         self.triage: TriageWorker = self._build("triage", settings)
         self.analysis: AnalysisWorker = self._build("analysis", settings)
         self.recheck: RecheckWorker = self._build("recheck", settings)
+        self.videos: VideoWorker = self._build("videos", settings)
 
     def _build(self, name: str, settings: Settings):
         o = self._overrides
         if name == "ingest":
             return IngestWorker(settings, self.session_factory, self)
+        if name == "videos":
+            return VideoWorker(settings, self.session_factory, self)
         if name == "recheck":
             return RecheckWorker(settings, self.session_factory, self, client=o["recheck_client"])
         if name == "triage":
@@ -78,7 +82,7 @@ class Pipeline:
 
     @property
     def stages(self) -> dict[str, BackgroundStage]:
-        return {"ingest": self.ingest, "triage": self.triage, "analysis": self.analysis, "recheck": self.recheck}
+        return {"ingest": self.ingest, "triage": self.triage, "analysis": self.analysis, "recheck": self.recheck, "videos": self.videos}
 
     @property
     def paused(self) -> bool:

@@ -24,7 +24,7 @@ def stage(client, name: str) -> dict:
 
 def test_settings_listing(client, monkeypatch):
     data = client.get("/api/settings").json()
-    assert {g["id"] for g in data["groups"]} == {"files", "triage", "analysis", "recheck", "faces", "network"}
+    assert {g["id"] for g in data["groups"]} == {"files", "triage", "analysis", "recheck", "videos", "faces", "network"}
     f = {x["key"]: x for x in data["fields"]}
     assert f["phash_threshold"]["value"] == 4 and f["phash_threshold"]["source"] == "default"
     assert f["max_archive_uncompressed_bytes"]["value"] == 100 and f["max_archive_uncompressed_bytes"]["unit"] == "GiB"

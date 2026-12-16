@@ -11,6 +11,7 @@ const STAGE_NAMES: Record<StageName, string> = {
   triage: "odsiew śmieci",
   analysis: "analiza miejsc i twarzy",
   recheck: "drugi przegląd",
+  videos: "szukanie filmów",
 };
 
 const AI_GROUPS: Record<string, AITarget> = { triage: "triage", analysis: "analysis", faces: "faces" };

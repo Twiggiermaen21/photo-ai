@@ -5,7 +5,7 @@ import enum
 from datetime import datetime, timezone
 from typing import Optional
 
-from sqlalchemy import JSON, Enum, Float, ForeignKey, Index, Integer, LargeBinary, String, Text
+from sqlalchemy import JSON, BigInteger, Enum, Float, ForeignKey, Index, Integer, LargeBinary, String, Text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -81,6 +81,9 @@ class Archive(Base):
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
     started_at: Mapped[Optional[datetime]]
     finished_at: Mapped[Optional[datetime]]
+    # Zakładka „Filmy”: kiedy archiwum przeszukano pod kątem filmów (None = czeka) i błąd, jeśli się nie udało
+    videos_scanned_at: Mapped[Optional[datetime]] = mapped_column(index=True)
+    videos_error: Mapped[Optional[str]] = mapped_column(Text)
 
     photos: Mapped[list["Photo"]] = relationship(back_populates="archive")
 
@@ -211,3 +214,31 @@ class SettingOverride(Base):
     key: Mapped[str] = mapped_column(String, primary_key=True)   # np. "triage.host"
     value: Mapped[str] = mapped_column(Text)                     # JSON
     updated_at: Mapped[datetime] = mapped_column(default=utcnow, onupdate=utcnow)
+
+
+class Video(Base):
+    """Film z archiwum ZIP: wypakowany do Filmy/Wszystkie i ułożony w Filmy/Posortowane/Rok/Miesiąc/Miejsce."""
+
+    __tablename__ = "videos"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    archive_id: Mapped[int] = mapped_column(ForeignKey("archives.id", ondelete="CASCADE"), index=True)
+    path_in_archive: Mapped[str] = mapped_column(String)
+    current_path: Mapped[Optional[str]] = mapped_column(String)   # None: powtórzenie, pliku nie wypakowano
+    sorted_path: Mapped[Optional[str]] = mapped_column(String)
+    file_size: Mapped[int] = mapped_column(BigInteger, default=0)
+    sha256: Mapped[Optional[str]] = mapped_column(String(64), index=True)
+    duplicate_of_id: Mapped[Optional[int]] = mapped_column(ForeignKey("videos.id", ondelete="SET NULL"))
+
+    taken_at: Mapped[Optional[datetime]] = mapped_column(index=True)  # czas lokalny
+    date_source: Mapped[Optional[str]] = mapped_column(String(12))   # metadata | google | filename
+    zip_modified_at: Mapped[Optional[datetime]]
+    gps_latitude: Mapped[Optional[float]]
+    gps_longitude: Mapped[Optional[float]]
+    location_name: Mapped[Optional[str]]
+    duration_s: Mapped[Optional[float]]
+    width: Mapped[Optional[int]]
+    height: Mapped[Optional[int]]
+    error: Mapped[Optional[str]] = mapped_column(Text)
+
+    created_at: Mapped[datetime] = mapped_column(default=utcnow, index=True)

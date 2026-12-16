@@ -14,6 +14,9 @@ import type {
   RecheckSummary,
   PrintFormat,
   PrintRequest,
+  Video,
+  VideoFilter,
+  VideoSummary,
   AITarget,
   ConnectionResult,
   SettingValue,
@@ -150,6 +153,9 @@ export const api = {
     json<SettingsData>("/api/settings", { method: "PUT", body: JSON.stringify({ changes, reset }) }),
   testConnection: (p: { target: AITarget; host: string; port: number; model?: string; api_key?: string }) =>
     json<ConnectionResult>("/api/settings/test", { method: "POST", body: JSON.stringify(p) }),
+  videoSummary: () => json<VideoSummary>("/api/videos/summary"),
+  videos: (p: { filter: VideoFilter; limit: number; offset: number }) => json<Page<Video>>(`/api/videos${query(p)}`),
+  rescanVideos: () => json<{ queued: number }>("/api/videos/rescan", { method: "POST" }),
   printFormats: () => json<PrintFormat[]>("/api/print/formats"),
   /** PDF z kartkami A4; nazwa pliku z nagłówka Content-Disposition. */
   printPdf: async (body: PrintRequest) => {

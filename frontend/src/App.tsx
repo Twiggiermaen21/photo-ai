@@ -4,7 +4,7 @@ import type { PipelineState, Stats } from "./api/types";
 import { Ledger } from "./components/Ledger";
 import { PhotoDrawer } from "./components/PhotoDrawer";
 import { Button, Notice, useToast } from "./components/ui";
-import { num } from "./lib/format";
+import { count, num } from "./lib/format";
 import { useHashRoute, usePolling } from "./lib/hooks";
 import { Cleanup } from "./views/Cleanup";
 import { Extract } from "./views/Extract";
@@ -13,8 +13,9 @@ import { Organize } from "./views/Organize";
 import { PrintSheets } from "./views/PrintSheets";
 import { Recheck } from "./views/Recheck";
 import { Settings } from "./views/Settings";
+import { Videos } from "./views/Videos";
 
-const TABS = ["rozpakowanie", "odsiew", "porzadkowanie", "przeglad", "druk", "ustawienia"] as const;
+const TABS = ["rozpakowanie", "odsiew", "porzadkowanie", "przeglad", "druk", "filmy", "ustawienia"] as const;
 type Tab = (typeof TABS)[number];
 
 const TAB_INFO: Record<Tab, { n?: number; title: string; sub: string }> = {
@@ -23,6 +24,7 @@ const TAB_INFO: Record<Tab, { n?: number; title: string; sub: string }> = {
   porzadkowanie: { n: 3, title: "Porządkowanie", sub: "miejsca, twarze, daty, foldery" },
   przeglad: { n: 4, title: "Drugi przegląd", sub: "śmieci, które przeszły odsiew" },
   druk: { n: 5, title: "Druk", sub: "odbitki 10×15 na kartkach A4" },
+  filmy: { n: 6, title: "Filmy", sub: "z ZIP-ów, wg daty i miejsca" },
   ustawienia: { title: "Ustawienia", sub: "serwery AI, foldery, progi" },
 };
 
@@ -34,6 +36,10 @@ function tabBadge(tab: Tab, stats: Stats | null, pipeline: PipelineState | null)
     return q ? { text: `${num(q)} w kolejce` } : null;
   }
   if (tab === "ustawienia" || tab === "druk") return null;
+  if (tab === "filmy") {
+    const q = stage("videos")?.queue ?? 0;
+    return q ? { text: `${count(q, "archiwum", "archiwa", "archiwów")} do przeszukania` } : null;
+  }
   if (tab === "przeglad") {
     const q = stage("recheck")?.queue ?? 0;
     return q ? { text: `${num(q)} w kolejce` } : null;
@@ -157,6 +163,7 @@ function Workspace({ onLogout }: { onLogout: () => void }) {
         {tab === "porzadkowanie" && <Organize {...viewProps} />}
         {tab === "przeglad" && <Recheck pipeline={pipeline.data} refresh={refresh} />}
         {tab === "druk" && <PrintSheets archives={archives.data ?? []} />}
+        {tab === "filmy" && <Videos pipeline={pipeline.data} refresh={refresh} />}
         {tab === "ustawienia" && <Settings onSaved={refresh} />}
       </main>
 

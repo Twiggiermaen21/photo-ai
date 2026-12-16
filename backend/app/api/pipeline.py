@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from ..settings_registry import to_host
 from ..config import Settings
-from ..models import Archive, ArchiveStatus, Photo, PhotoStatus, utcnow
+from ..models import Archive, ArchiveStatus, Photo, PhotoStatus, Video, utcnow
 from ..schemas import (
     AIEndpointOut,
     ClusterOut,
@@ -23,6 +23,7 @@ from ..worker.analysis import ANALYSIS_STATUSES, faces_pending_filter
 from ..worker.pipeline import Pipeline
 from ..worker.recheck import recheck_queue_filter
 from ..worker.triage import triage_queue_filter
+from ..worker.videos import videos_queue_filter
 from .deps import get_pipeline, get_session, get_settings
 
 router = APIRouter(prefix="/pipeline", tags=["pipeline"])
@@ -53,12 +54,16 @@ def pipeline_status(
         "analysis": _count(session, Photo.status.in_(ANALYSIS_STATUSES))
         + (_count(session, *faces_pending_filter()) if settings.analysis_enabled and settings.faces_enabled else 0),
         "recheck": _count(session, *recheck_queue_filter()),
+        "videos": (session.scalar(select(func.count()).select_from(Archive).where(*videos_queue_filter())) or 0)
+        if settings.videos_enabled
+        else 0,
     }
     done = {
         "ingest": _count(session, Photo.created_at >= since),
         "triage": _count(session, Photo.triaged_at >= since),
         "analysis": _count(session, Photo.analyzed_at >= since),
         "recheck": _count(session, Photo.rechecked_at >= since),
+        "videos": session.scalar(select(func.count()).select_from(Video).where(Video.created_at >= since)) or 0,
     }
     stages = []
     for name, stage in pipeline.stages.items():

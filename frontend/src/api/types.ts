@@ -5,7 +5,7 @@ export type PhotoStatus = "NEW" | "DUPLICATE" | "TRASH_CANDIDATE" | "PHOTO" | "A
 export type DuplicateKind = "EXACT" | "NEAR";
 export type Category = "PHOTO" | "SCREENSHOT_CHAT" | "DOCUMENT_NOTE" | "MEME_OTHER";
 export type ReviewFilter = "all" | "SCREENSHOT_CHAT" | "DOCUMENT_NOTE" | "MEME_OTHER" | "DUPLICATE" | "UNREADABLE" | "RECHECK";
-export type StageName = "ingest" | "triage" | "analysis" | "recheck";
+export type StageName = "ingest" | "triage" | "analysis" | "recheck" | "videos";
 
 export interface RecheckSummary {
   eligible: number;
@@ -193,7 +193,7 @@ export interface BrowseResult {
 
 // --- Ustawienia ---------------------------------------------------------------
 
-export type SettingKind = "text" | "host" | "int" | "float" | "bool" | "path" | "paths" | "secret" | "model";
+export type SettingKind = "text" | "host" | "int" | "float" | "bool" | "path" | "paths" | "secret" | "model" | "timezone";
 export type SettingValue = string | number | boolean | string[] | null;
 export type SettingSource = "app" | "env" | "default";
 
@@ -256,4 +256,46 @@ export interface PrintRequest {
   format: PrintFormatKey;
   fit: PrintFit;
   cut_marks: boolean;
+}
+
+export type VideoFilter = "all" | "no_date" | "no_place" | "duplicates";
+export type VideoDateSource = "metadata" | "google" | "filename";
+
+export interface Video {
+  id: number;
+  archive_id: number;
+  archive_name: string;
+  name: string;
+  path_in_archive: string;
+  folder: string | null;
+  sorted_path: string | null;
+  file_size: number;
+  taken_at: string | null;
+  date_source: VideoDateSource | null;
+  location_name: string | null;
+  gps_latitude: number | null;
+  gps_longitude: number | null;
+  duration_s: number | null;
+  width: number | null;
+  height: number | null;
+  duplicate_of_id: number | null;
+  duplicate_of_name: string | null;
+  error: string | null;
+}
+
+export interface VideoSummary {
+  enabled: boolean;
+  timezone: string;
+  archives_done: number;
+  archives_scanned: number;
+  archives_waiting: number;
+  videos: number;
+  duplicates: number;
+  with_date: number;
+  with_place: number;
+  without_date: number;
+  total_bytes: number;
+  moved: number;
+  folders: string[];
+  errors: { archive_id: number; name: string; error: string }[];
 }

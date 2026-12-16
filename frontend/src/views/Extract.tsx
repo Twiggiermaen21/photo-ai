@@ -11,6 +11,7 @@ const FOLDERS: { name: string; what: string }[] = [
   { name: "Powtorzenia", what: "kopie i niemal identyczne ujęcia" },
   { name: "Nieczytelne", what: "pliki, których nie da się otworzyć" },
   { name: "Posortowane", what: "rok, miesiąc, miejsce i osoby – z zakładki 3" },
+  { name: "Filmy", what: "filmy z ZIP-ów, wg daty i miejsca – z zakładki 6" },
 ];
 
 interface Props {

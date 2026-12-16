@@ -19,10 +19,12 @@ interface Props {
   queueLabel: string;
   progress?: { value: number; max: number } | null;
   details?: string | null;
+  /** Jednostka szybkości, domyślnie zdjęcia. */
+  unit?: string;
 }
 
 /** Stan jednego etapu przetwarzania: co robi teraz, ile czeka, jak szybko idzie. */
-export function StageCard({ title, stage, paused, queueLabel, progress, details }: Props) {
+export function StageCard({ title, stage, paused, queueLabel, progress, details, unit = "zdjęć" }: Props) {
   if (!stage) return null;
   const state = stageState(stage, paused);
   const tone = state.tone === "warn" ? "font-semibold text-marker" : state.tone === "ok" ? "text-ink" : "text-ink-soft";
@@ -33,7 +35,7 @@ export function StageCard({ title, stage, paused, queueLabel, progress, details 
         <p className="text-sm tabular-nums text-ink-soft">
           {queueLabel}: <span className="font-semibold text-ink">{num(stage.queue)}</span>
           <span className="mx-2 text-line">|</span>
-          {stage.per_minute.toLocaleString("pl-PL")} zdjęć/min
+          {stage.per_minute.toLocaleString("pl-PL")} {unit}/min
         </p>
       </div>
       <p className={`mt-2 truncate text-sm ${tone}`} title={state.text}>

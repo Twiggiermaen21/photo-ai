@@ -20,6 +20,11 @@ IMAGE_EXTENSIONS = frozenset(
     {".jpg", ".jpeg", ".jpe", ".png", ".tif", ".tiff", ".webp", ".bmp", ".gif", ".heic", ".heif"}
 )
 
+# Filmy szukane w archiwach przez zakładkę „Filmy” (bez AI). Zdjęcia ich nie dotyczą.
+VIDEO_EXTENSIONS = frozenset(
+    {".mp4", ".mov", ".m4v", ".3gp", ".3g2", ".avi", ".mkv", ".webm", ".mts", ".m2ts", ".wmv", ".mpg", ".mpeg", ".flv"}
+)
+
 # =============================================================================
 # MODELE AI (LM Studio / llama-server, API zgodne z OpenAI)
 # Nazwa modelu dokładnie jak w GET http://<host>:<port>/v1/models
@@ -97,6 +102,11 @@ class Settings:
     # --- Drugi przegląd ---
     # Zdjęcie trafia do kosza tylko, gdy model jest co najmniej tak pewny, że to śmieć (0–1).
     recheck_min_confidence: float = 0.75
+
+    # --- Filmy ---
+    videos_enabled: bool = True
+    # Filmy i Google Takeout zapisują czas nagrania w UTC – do folderów miesięcy przeliczam na tę strefę.
+    timezone: str = "Europe/Warsaw"
 
     # --- Połączenie z AI: ponawianie przy zerwanym LAN ---
     ai_retries: int = 4               # próby jednego żądania (z wykładniczym odstępem)
@@ -241,6 +251,8 @@ def load_settings() -> Settings:
         face_cluster_min_samples=_env("FACE_CLUSTER_MIN_SAMPLES", defaults.face_cluster_min_samples),
         person_min_photos=_env("PERSON_MIN_PHOTOS", defaults.person_min_photos),
         recheck_min_confidence=_env("RECHECK_MIN_CONFIDENCE", defaults.recheck_min_confidence),
+        videos_enabled=_env("VIDEOS_ENABLED", defaults.videos_enabled),
+        timezone=_env("TIMEZONE", defaults.timezone),
         ai_retries=_env("AI_RETRIES", defaults.ai_retries),
         ai_retry_base_delay_s=_env("AI_RETRY_BASE_DELAY", defaults.ai_retry_base_delay_s),
         ai_offline_cooldown_s=_env("AI_OFFLINE_COOLDOWN", defaults.ai_offline_cooldown_s),
