@@ -233,3 +233,27 @@ export interface ConnectionResult {
   models?: string[];
   providers?: string[];
 }
+
+export type PrintFormatKey = "10x15" | "9x13" | "13x18";
+export type PrintFit = "fill" | "fit";
+
+/** Układ odbitek na kartce A4; wymiary w mm, komórka już obrócona tak, jak leży na kartce. */
+export interface PrintFormat {
+  key: PrintFormatKey;
+  label: string;
+  paper: [number, number];
+  cell_w: number;
+  cell_h: number;
+  cols: number;
+  rows: number;
+  per_page: number;
+  origin_x: number;
+  origin_y: number;
+}
+
+export interface PrintRequest {
+  items: { id: number; copies: number }[];
+  format: PrintFormatKey;
+  fit: PrintFit;
+  cut_marks: boolean;
+}

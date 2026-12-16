@@ -10,10 +10,11 @@ import { Cleanup } from "./views/Cleanup";
 import { Extract } from "./views/Extract";
 import { Login } from "./views/Login";
 import { Organize } from "./views/Organize";
+import { PrintSheets } from "./views/PrintSheets";
 import { Recheck } from "./views/Recheck";
 import { Settings } from "./views/Settings";
 
-const TABS = ["rozpakowanie", "odsiew", "porzadkowanie", "przeglad", "ustawienia"] as const;
+const TABS = ["rozpakowanie", "odsiew", "porzadkowanie", "przeglad", "druk", "ustawienia"] as const;
 type Tab = (typeof TABS)[number];
 
 const TAB_INFO: Record<Tab, { n?: number; title: string; sub: string }> = {
@@ -21,6 +22,7 @@ const TAB_INFO: Record<Tab, { n?: number; title: string; sub: string }> = {
   odsiew: { n: 2, title: "Odsiew śmieci", sub: "zrzuty, kartki, powtórzenia" },
   porzadkowanie: { n: 3, title: "Porządkowanie", sub: "miejsca, twarze, daty, foldery" },
   przeglad: { n: 4, title: "Drugi przegląd", sub: "śmieci, które przeszły odsiew" },
+  druk: { n: 5, title: "Druk", sub: "odbitki 10×15 na kartkach A4" },
   ustawienia: { title: "Ustawienia", sub: "serwery AI, foldery, progi" },
 };
 
@@ -31,7 +33,7 @@ function tabBadge(tab: Tab, stats: Stats | null, pipeline: PipelineState | null)
     if (pipeline?.ingest_progress) return { text: "pracuję" };
     return q ? { text: `${num(q)} w kolejce` } : null;
   }
-  if (tab === "ustawienia") return null;
+  if (tab === "ustawienia" || tab === "druk") return null;
   if (tab === "przeglad") {
     const q = stage("recheck")?.queue ?? 0;
     return q ? { text: `${num(q)} w kolejce` } : null;
@@ -154,6 +156,7 @@ function Workspace({ onLogout }: { onLogout: () => void }) {
         {tab === "odsiew" && <Cleanup {...viewProps} />}
         {tab === "porzadkowanie" && <Organize {...viewProps} />}
         {tab === "przeglad" && <Recheck pipeline={pipeline.data} refresh={refresh} />}
+        {tab === "druk" && <PrintSheets archives={archives.data ?? []} />}
         {tab === "ustawienia" && <Settings onSaved={refresh} />}
       </main>
 

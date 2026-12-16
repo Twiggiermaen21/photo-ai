@@ -275,3 +275,28 @@ class BrowseOut(BaseModel):
     places: list[BrowsePlace] = []
     path_host: Optional[str] = None        # path, jak widać ją na komputerze
     helper_dir_host: Optional[str] = None  # helper_dir, jak widać go na komputerze
+
+
+class PrintItem(BaseModel):
+    id: int
+    copies: int = Field(1, ge=1, le=50)
+
+
+class PrintRequest(BaseModel):
+    items: list[PrintItem] = Field(min_length=1, max_length=1000)
+    format: Literal["10x15", "9x13", "13x18"] = "10x15"
+    fit: Literal["fill", "fit"] = Field("fill", description="fill = przytnij do formatu, fit = całe zdjęcie z białym marginesem")
+    cut_marks: bool = True
+
+
+class PrintFormat(BaseModel):
+    key: str
+    label: str
+    paper: tuple[float, float]  # mm
+    cell_w: float  # mm, komórka już obrócona tak, jak leży na kartce
+    cell_h: float
+    cols: int
+    rows: int
+    per_page: int
+    origin_x: float
+    origin_y: float

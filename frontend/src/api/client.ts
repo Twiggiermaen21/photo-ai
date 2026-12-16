@@ -12,6 +12,8 @@ import type {
   ReviewFilter,
   ReviewResult,
   RecheckSummary,
+  PrintFormat,
+  PrintRequest,
   AITarget,
   ConnectionResult,
   SettingValue,
@@ -88,9 +90,12 @@ async function json<T>(path: string, init?: RequestInit): Promise<T> {
   return (await send(path, init)).json() as Promise<T>;
 }
 
-function query(params: Record<string, string | number | null | undefined>): string {
+function query(params: Record<string, string | number | readonly string[] | null | undefined>): string {
   const q = new URLSearchParams();
-  for (const [k, v] of Object.entries(params)) if (v !== null && v !== undefined && v !== "") q.set(k, String(v));
+  for (const [k, v] of Object.entries(params)) {
+    if (Array.isArray(v)) v.forEach((item) => q.append(k, item));
+    else if (v !== null && v !== undefined && v !== "") q.set(k, String(v));
+  }
   const s = q.toString();
   return s ? `?${s}` : "";
 }
@@ -109,7 +114,7 @@ export const api = {
   browse: (path: string | null, recursive = false) =>
     json<BrowseResult>(`/api/browse${query({ path, recursive: recursive ? "true" : null })}`),
   photos: (p: {
-    status?: PhotoStatus | null;
+    status?: PhotoStatus | readonly PhotoStatus[] | null;
     archive_id?: number | null;
     person_id?: number | null;
     sort?: "added" | "taken";
@@ -145,5 +150,12 @@ export const api = {
     json<SettingsData>("/api/settings", { method: "PUT", body: JSON.stringify({ changes, reset }) }),
   testConnection: (p: { target: AITarget; host: string; port: number; model?: string; api_key?: string }) =>
     json<ConnectionResult>("/api/settings/test", { method: "POST", body: JSON.stringify(p) }),
+  printFormats: () => json<PrintFormat[]>("/api/print/formats"),
+  /** PDF z kartkami A4; nazwa pliku z nagłówka Content-Disposition. */
+  printPdf: async (body: PrintRequest) => {
+    const response = await send("/api/print/pdf", { method: "POST", body: JSON.stringify(body) });
+    const name = /filename="?([^";]+)"?/.exec(response.headers.get("Content-Disposition") ?? "")?.[1] ?? "odbitki.pdf";
+    return { blob: await response.blob(), name };
+  },
   thumbnail: async (id: number, size: number) => (await send(`/api/photos/${id}/thumbnail?size=${size}`)).blob(),
 };

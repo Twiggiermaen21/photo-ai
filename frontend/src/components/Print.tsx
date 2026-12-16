@@ -28,12 +28,14 @@ interface PrintProps {
   /** Tryb zaznaczania (poczekalnia): kliknięcie przełącza, zamiast otwierać. */
   selected?: boolean;
   onClick?: (photo: Photo) => void;
+  /** Co robi kliknięcie w trybie zaznaczania, np. „Dodaj do druku”. */
+  selectLabel?: string;
   caption?: ReactNode;
   footer?: ReactNode;
 }
 
 /** Odbitka na stole: miniatura w białym passe-partout, opcjonalnie ze śladem kredki. */
-export function Print({ photo, mark, drawMark, note, selected, onClick, caption, footer }: PrintProps) {
+export function Print({ photo, mark, drawMark, note, selected, onClick, selectLabel = "Zaznacz do usunięcia", caption, footer }: PrintProps) {
   const { ref, inView } = useInView<HTMLButtonElement>();
   const url = useThumb(photo.id, 320, inView);
   const ratio = photo.width && photo.height ? photo.width / photo.height : 4 / 3;
@@ -50,7 +52,7 @@ export function Print({ photo, mark, drawMark, note, selected, onClick, caption,
           style={{ aspectRatio: String(ratio) }}
           onClick={() => onClick?.(photo)}
           aria-pressed={selectable ? selected : undefined}
-          aria-label={selectable ? `${selected ? "Odznacz" : "Zaznacz do usunięcia"}: ${name}` : `Otwórz ${name}`}
+          aria-label={selectable ? `${selected ? "Odznacz" : selectLabel}: ${name}` : `Otwórz ${name}`}
         >
           {url ? (
             <img src={url} alt="" draggable={false} />

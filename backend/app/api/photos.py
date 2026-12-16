@@ -22,7 +22,7 @@ router = APIRouter(prefix="/photos", tags=["photos"])
 
 @router.get("", response_model=PhotoPage)
 def list_photos(
-    status_filter: PhotoStatus | None = Query(None, alias="status"),
+    status_filter: list[PhotoStatus] | None = Query(None, alias="status", description="Można podać kilka razy"),
     archive_id: int | None = None,
     person_id: int | None = Query(None, description="Tylko zdjęcia z tą osobą"),
     sort: Literal["added", "taken"] = Query("added", description="added = kolejność importu, taken = data EXIF"),
@@ -31,8 +31,8 @@ def list_photos(
     session: Session = Depends(get_session),
 ) -> PhotoPage:
     conditions = []
-    if status_filter is not None:
-        conditions.append(Photo.status == status_filter)
+    if status_filter:
+        conditions.append(Photo.status.in_(status_filter))
     if archive_id is not None:
         conditions.append(Photo.archive_id == archive_id)
     if person_id is not None:
