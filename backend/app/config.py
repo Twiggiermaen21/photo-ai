@@ -35,6 +35,10 @@ ANALYSIS_MODEL = "qwen2.5-vl-7b-instruct"
 AI_API_KEY = "lm-studio"              # LM Studio / llama-server zwykle ignorują klucz
 # =============================================================================
 
+# Baza PostgreSQL. Lokalnie: kontener z docker-compose (port 5433, żeby nie kolidować
+# z ewentualnym PostgreSQL zainstalowanym w systemie). W Dockerze: host "db".
+DEFAULT_DATABASE_URL = "postgresql+psycopg://photoai:photoai@127.0.0.1:5433/photoai"
+
 
 @dataclass(frozen=True)
 class AIEndpoint:
@@ -180,7 +184,7 @@ def load_settings() -> Settings:
     defaults = Settings(data_dir=data_dir, database_url="")
     return Settings(
         data_dir=data_dir,
-        database_url=os.environ.get("PHOTOAI_DATABASE_URL", f"sqlite:///{(data_dir / 'photo_ai.db').as_posix()}"),
+        database_url=os.environ.get("PHOTOAI_DATABASE_URL", DEFAULT_DATABASE_URL),
         phash_threshold=_env("PHASH_THRESHOLD", defaults.phash_threshold),
         analysis_threads=_env("ANALYSIS_THREADS", min(8, os.cpu_count() or 4)),
         max_archive_uncompressed_bytes=_env("MAX_ARCHIVE_BYTES", defaults.max_archive_uncompressed_bytes),

@@ -27,14 +27,24 @@ photo-ai/
 
 ## Uruchomienie
 
+Baza danych to **PostgreSQL 17**. Do pracy lokalnej uruchom ją w kontenerze. Port 5433 jest wybrany po to, żeby nie kolidować z PostgreSQL zainstalowanym w systemie:
+
 ```powershell
+docker run -d --name photoai-postgres --restart unless-stopped `
+  -e POSTGRES_USER=photoai -e POSTGRES_PASSWORD=photoai -e POSTGRES_DB=photoai `
+  -p 127.0.0.1:5433:5432 -v photoai-pgdata:/var/lib/postgresql/data postgres:17-alpine
+
 cd backend
 python -m venv .venv
 .venv\Scripts\pip install -r requirements-dev.txt
 .venv\Scripts\python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-Dokumentacja API: http://127.0.0.1:8000/docs · Testy: `.venv\Scripts\python -m pytest`
+Inną bazę wskazuje się przez `PHOTOAI_DATABASE_URL`, np. `postgresql+psycopg://user:haslo@host:5432/photoai`.
+
+Dokumentacja API jest pod http://127.0.0.1:8000/docs.
+
+Testy uruchamia `.venv\Scripts\python -m pytest`. Domyślnie korzystają z bazy `photoai_test` w tym samym kontenerze: zakładają ją same i czyszczą przed każdym testem. Ustawienie `PHOTOAI_TEST_DATABASE_URL=sqlite` przełącza je na szybki SQLite, który nie wymaga Dockera.
 
 ### Token API
 

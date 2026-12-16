@@ -2,6 +2,7 @@
 fastapi>=0.115
 uvicorn[standard]>=0.30
 SQLAlchemy>=2.0
+psycopg[binary]>=3.2      # sterownik PostgreSQL
 # --- Etap 1: obrazy, EXIF, hashe ---
 Pillow>=10.0
 ImageHash>=4.3
