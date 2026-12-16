@@ -11,9 +11,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..config import Settings
-from ..settings_registry import docker_hint, to_container
+from ..settings_registry import docker_hint, to_container, to_host
 from ..models import Archive
-from ..schemas import BrowseEntry, BrowseOut, ImportCandidate
+from ..schemas import BrowseEntry, BrowseOut, BrowsePlace, ImportCandidate
 from .deps import get_session, get_settings
 
 router = APIRouter(prefix="/browse", tags=["browse"])
@@ -65,6 +65,18 @@ def _zip_candidates(paths, base: Path, registered: dict[str, Archive], skip_dir:
     return items
 
 
+def _places(settings: Settings) -> list[BrowsePlace]:
+    places = []
+    for root in settings.roots:
+        try:
+            zips = sum(1 for e in os.scandir(root) if e.name.lower().endswith(".zip") and e.is_file())
+            available = True
+        except OSError:
+            zips, available = None, False
+        places.append(BrowsePlace(path=str(root), host_path=to_host(str(root)), available=available, zips=zips))
+    return places
+
+
 @router.get("", response_model=BrowseOut)
 def browse(
     path: Optional[str] = Query(None, description="Katalog do pokazania; brak = lista katalogów startowych"),
@@ -76,7 +88,8 @@ def browse(
     if not path:
         return BrowseOut(
             path=None, parent=None, roots=roots,
-            dirs=[BrowseEntry(name=r, path=r) for r in roots], zips=[], helper_dir=None,
+            dirs=[BrowseEntry(name=to_host(r), path=r) for r in roots], zips=[], helper_dir=None,
+            places=_places(settings),
         )
 
     current = _resolve_allowed(path, settings)
@@ -108,4 +121,7 @@ def browse(
         dirs=dirs,
         zips=zips,
         helper_dir=str(settings.default_output_for(current)),
+        helper_dir_host=to_host(str(settings.default_output_for(current))),
+        path_host=to_host(str(current)),
+        places=_places(settings),
     )

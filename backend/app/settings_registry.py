@@ -193,6 +193,17 @@ def to_container(text: str) -> str:
     return text
 
 
+def to_host(path: str) -> str:
+    """Odwrotność to_container: /mnt/zdjecia/Telefon -> /home/ja/Zdjecia/Telefon (do wyświetlania)."""
+    for host, mount in sorted(docker_mounts(), key=lambda m: -len(m[1])):
+        try:
+            rest = Path(path).relative_to(mount).as_posix()
+        except ValueError:
+            continue
+        return host if rest == "." else f"{host}/{rest}"
+    return path
+
+
 def inside_mounts(path: Path) -> bool:
     """W Dockerze dozwolone są tylko zamontowane katalogi (reszta to wnętrze kontenera)."""
     mounts = docker_mounts()

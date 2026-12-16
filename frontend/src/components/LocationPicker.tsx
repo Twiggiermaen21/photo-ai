@@ -73,20 +73,64 @@ export function LocationPicker({ onQueued, outputFromEnv }: { onQueued: () => vo
     }
   };
 
+  const places = data?.places ?? [];
+  const inPlace = (p: string) => data?.path === p || data?.path?.startsWith(p.endsWith("/") ? p : `${p}/`);
+
   return (
     <Panel title="Archiwa ZIP do rozpakowania">
+      <section aria-labelledby="places-title" className="mb-5">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+          <h3 id="places-title" className="text-sm font-bold">
+            {places.length === 1 ? "Skąd mogę brać pliki" : `Skąd mogę brać pliki (${places.length} miejsca)`}
+          </h3>
+          <a href="#/ustawienia" className="text-xs text-ink-soft underline-offset-4 hover:text-ink hover:underline">
+            Zmień w Ustawieniach
+          </a>
+        </div>
+        <ul className="mt-2 flex flex-col gap-1.5">
+          {places.map((p) => {
+            const active = inPlace(p.path);
+            return (
+              <li key={p.path}>
+                <button
+                  type="button"
+                  disabled={!p.available}
+                  onClick={() => open(p.path)}
+                  aria-current={active ? "location" : undefined}
+                  className={`flex w-full items-center gap-3 rounded-[4px] border px-3 py-2 text-left text-sm transition-colors disabled:cursor-not-allowed ${
+                    active ? "border-ink bg-white" : "border-line bg-white/60 hover:border-ink/50 hover:bg-white"
+                  }`}
+                >
+                  <svg aria-hidden="true" viewBox="0 0 20 16" className={`h-3.5 w-4 shrink-0 ${p.available ? "fill-ink" : "fill-line"}`}>
+                    <path d="M0 2a2 2 0 0 1 2-2h5l2 2h9a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H2a2 2 0 0 1-2-2z" />
+                  </svg>
+                  <span className={`min-w-0 flex-1 font-mono text-[0.8rem] break-all ${p.available ? "" : "text-ink-soft"}`}>{p.host_path}</span>
+                  <span className={`shrink-0 text-xs ${p.available ? "text-ink-soft" : "font-semibold text-marker"}`}>
+                    {!p.available
+                      ? "niedostępne – podłącz dysk"
+                      : p.zips
+                        ? count(p.zips, "plik ZIP", "pliki ZIP", "plików ZIP")
+                        : "ZIP-y w podfolderach"}
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+
       <div className="flex flex-wrap items-center gap-2">
         <Button variant="secondary" disabled={!data?.path} onClick={() => open(data?.parent ?? null)}>
-          {data?.parent ? "W górę" : "Katalogi startowe"}
+          {data?.parent ? "W górę" : "Lista miejsc"}
         </Button>
-        <p className="min-w-0 flex-1 truncate text-sm font-semibold font-stretch-[90%]" title={data?.path ?? ""}>
-          {data?.path ?? "Wybierz katalog startowy"}
+        <p className="min-w-0 flex-1 truncate text-sm font-semibold font-stretch-[90%]" title={data?.path_host ?? data?.path ?? ""}>
+          {data?.path_host ?? data?.path ?? "Wybierz jedno z miejsc powyżej"}
         </p>
       </div>
 
       {error && <div className="mt-3"><Notice tone="error">{error}</Notice></div>}
 
-      {data && data.dirs.length > 0 && (
+      {data?.path && data.dirs.length > 0 && (
         <ul className="mt-3 max-h-56 overflow-y-auto rounded-[4px] border border-line bg-white" aria-label="Podkatalogi">
           {data.dirs.map((d) => (
             <li key={d.path}>
@@ -98,7 +142,7 @@ export function LocationPicker({ onQueued, outputFromEnv }: { onQueued: () => vo
                 <svg aria-hidden="true" viewBox="0 0 20 16" className="h-3.5 w-4 shrink-0 fill-ink-soft">
                   <path d="M0 2a2 2 0 0 1 2-2h5l2 2h9a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H2a2 2 0 0 1-2-2z" />
                 </svg>
-                <span className="min-w-0 truncate">{data.path ? d.name : d.path}</span>
+                <span className="min-w-0 truncate">{d.name}</span>
               </button>
             </li>
           ))}
@@ -157,8 +201,8 @@ export function LocationPicker({ onQueued, outputFromEnv }: { onQueued: () => vo
           )}
 
           <p className="mt-4 text-sm text-ink-soft">
-            Rozpakuję je do <span className="font-semibold break-all text-ink">{data.helper_dir}</span>
-            {outputFromEnv ? " (folder ustawiony w .env)" : " (obok archiwów, bo w .env nie ustawiono PHOTOAI_OUTPUT_DIR)"}.
+            Rozpakuję je do <span className="font-semibold break-all text-ink">{data.helper_dir_host ?? data.helper_dir}</span>
+            {outputFromEnv ? " (folder wyników z Ustawień)" : " (obok archiwów, bo folder wyników w Ustawieniach jest pusty)"}.
             Oryginalne pliki ZIP zostają bez zmian.
           </p>
 

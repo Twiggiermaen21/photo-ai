@@ -174,6 +174,9 @@ export interface BrowseResult {
   dirs: { name: string; path: string }[];
   zips: ImportCandidate[];
   helper_dir: string | null;
+  places: { path: string; host_path: string; available: boolean; zips: number | null }[];
+  path_host: string | null;
+  helper_dir_host: string | null;
 }
 
 // --- Ustawienia ---------------------------------------------------------------

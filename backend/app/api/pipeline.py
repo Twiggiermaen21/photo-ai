@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
+from ..settings_registry import to_host
 from ..config import Settings
 from ..models import Archive, ArchiveStatus, Photo, PhotoStatus, utcnow
 from ..schemas import (
@@ -108,10 +109,11 @@ def pipeline_status(
             reason=faces.unavailable_reason if faces is not None else "Wyłączone (PHOTOAI_FACES_ENABLED)",
             url=getattr(faces, "url", None),
         ),
+        # ścieżki do wyświetlenia – w Dockerze tak, jak widać je na komputerze
         output_dirs=sorted(
-            {d for (d,) in session.execute(select(Archive.output_dir).where(Archive.output_dir.is_not(None)))}
+            {to_host(d) for (d,) in session.execute(select(Archive.output_dir).where(Archive.output_dir.is_not(None)))}
         ),
-        output_dir=str(settings.output_dir) if settings.output_dir else None,
+        output_dir=to_host(str(settings.output_dir)) if settings.output_dir else None,
     )
 
 

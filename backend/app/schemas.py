@@ -257,6 +257,14 @@ class BrowseEntry(BaseModel):
     path: str
 
 
+class BrowsePlace(BaseModel):
+    """Katalog, z którego wolno brać ZIP-y (Ustawienia → Katalogi z archiwami ZIP)."""
+    path: str                    # ścieżka dla programu (w Dockerze /mnt/zdjecia/...)
+    host_path: str               # ta sama ścieżka, jak widać ją na komputerze
+    available: bool              # katalog istnieje i da się go odczytać (np. podłączony dysk USB)
+    zips: Optional[int]          # ile ZIP-ów leży bezpośrednio w nim
+
+
 class BrowseOut(BaseModel):
     path: Optional[str]          # None = lista katalogów startowych
     parent: Optional[str]        # None = wyżej nie wolno
@@ -264,3 +272,6 @@ class BrowseOut(BaseModel):
     dirs: list[BrowseEntry]
     zips: list[ImportCandidate]
     helper_dir: Optional[str]    # gdzie trafią wyniki ZIP-ów z tego katalogu
+    places: list[BrowsePlace] = []
+    path_host: Optional[str] = None        # path, jak widać ją na komputerze
+    helper_dir_host: Optional[str] = None  # helper_dir, jak widać go na komputerze

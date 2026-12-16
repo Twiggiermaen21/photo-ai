@@ -215,3 +215,23 @@ def test_docker_host_paths_are_mapped(client, tmp_path, monkeypatch):
 
     # zakładka 1 też przyjmuje ścieżkę z komputera
     assert client.get("/api/browse", params={"path": "/home/ja/Zdjecia/Telefon"}).json()["path"] == str((mount_photos / "Telefon").resolve())
+
+
+def test_browse_lists_places_with_host_paths(client, tmp_path, monkeypatch):
+    from app import settings_registry as reg
+
+    mount = tmp_path / "mnt_zdjecia"
+    (mount / "google driv").mkdir(parents=True)
+    make_zip(mount / "google driv" / "a.zip", {"x.jpg": image_bytes(tinted(1, "green"))})
+    monkeypatch.setattr(reg, "DOCKER_MOUNTS", (("PHOTOS_DIR", str(mount)), ("OUTPUT_DIR", str(tmp_path / "brak"))))
+    monkeypatch.setenv("PHOTOS_DIR", "/media/ja/NOSNIK USB")
+    # katalog spoza montowania jest odrzucany przy zapisie
+    assert client.put("/api/settings", json={"changes": {"browse_roots": f"/media/ja/NOSNIK USB/google driv\n{tmp_path}"}}).status_code == 422
+    assert client.put("/api/settings", json={"changes": {"browse_roots": "/media/ja/NOSNIK USB/google driv"}}).status_code == 200
+
+    places = client.get("/api/browse").json()["places"]
+    assert places[0] == {"path": str((mount / "google driv").resolve()), "host_path": "/media/ja/NOSNIK USB/google driv",
+                         "available": True, "zips": 1}
+    assert len(places) == 1
+    opened = client.get("/api/browse", params={"path": places[0]["path"]}).json()
+    assert opened["path_host"] == "/media/ja/NOSNIK USB/google driv"
