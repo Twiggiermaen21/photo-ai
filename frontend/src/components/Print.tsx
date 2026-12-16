@@ -23,41 +23,48 @@ export function useThumb(id: number, size: number, enabled = true) {
 interface PrintProps {
   photo: Photo;
   mark?: MarkKind | null;
-  note?: string | null;
   drawMark?: boolean;
-  markDelay?: number;
+  note?: string | null;
+  /** Tryb zaznaczania (poczekalnia): kliknięcie przełącza, zamiast otwierać. */
+  selected?: boolean;
+  onClick?: (photo: Photo) => void;
   caption?: ReactNode;
-  onOpen?: (id: number) => void;
+  footer?: ReactNode;
 }
 
-/** Odbitka na stole: miniatura w białym passe-partout, opcjonalnie z adnotacją kredką. */
-export function Print({ photo, mark, note, drawMark, markDelay, caption, onOpen }: PrintProps) {
+/** Odbitka na stole: miniatura w białym passe-partout, opcjonalnie ze śladem kredki. */
+export function Print({ photo, mark, drawMark, note, selected, onClick, caption, footer }: PrintProps) {
   const { ref, inView } = useInView<HTMLButtonElement>();
   const url = useThumb(photo.id, 320, inView);
   const ratio = photo.width && photo.height ? photo.width / photo.height : 4 / 3;
   const name = fileName(photo.path_in_archive);
+  const selectable = selected !== undefined;
 
   return (
-    <figure className="print-cell">
-      <div className="print-slot">
+    <figure className="flex min-w-0 flex-col">
+      <div className="relative flex h-48 items-center justify-center">
         <button
           ref={ref}
           type="button"
-          className={`print${ratio >= 1 ? " print--landscape" : " print--portrait"}${url === null ? " print--blank" : ""}`}
+          className={`print ${ratio >= 1 ? "print--landscape" : "print--portrait"}`}
           style={{ aspectRatio: String(ratio) }}
-          onClick={() => onOpen?.(photo.id)}
-          aria-label={`Otwórz ${name}`}
+          onClick={() => onClick?.(photo)}
+          aria-pressed={selectable ? selected : undefined}
+          aria-label={selectable ? `${selected ? "Odznacz" : "Zaznacz do usunięcia"}: ${name}` : `Otwórz ${name}`}
         >
           {url ? (
             <img src={url} alt="" draggable={false} />
           ) : url === null ? (
-            <span className="print__blank">brak podglądu</span>
-          ) : null}
-          {mark && <Mark kind={mark} draw={drawMark} delay={markDelay} />}
+            <span className="flex h-full w-full items-center justify-center bg-table text-xs text-ink-soft">brak podglądu</span>
+          ) : (
+            <span className="block h-full w-full bg-table" />
+          )}
+          {mark && <Mark kind={mark} draw={drawMark} />}
         </button>
-        {note && <span className={`marker-note marker-note--${mark ?? "reject"}`}>{note}</span>}
+        {note && <span className="marker-note absolute -bottom-1 left-1">{note}</span>}
       </div>
-      {caption && <figcaption className="print-caption">{caption}</figcaption>}
+      {caption && <figcaption className="mt-2 min-w-0 text-xs leading-snug text-ink-soft">{caption}</figcaption>}
+      {footer && <div className="mt-1.5">{footer}</div>}
     </figure>
   );
 }

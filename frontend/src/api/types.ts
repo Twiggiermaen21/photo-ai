@@ -1,12 +1,17 @@
 // Typy odpowiadające schematom Pydantic z backend/app/schemas.py.
 
 export type ArchiveStatus = "PENDING" | "PROCESSING" | "DONE" | "FAILED";
-export type PhotoStatus = "NEW" | "DUPLICATE" | "TRASH_CANDIDATE" | "PHOTO_ANALYZED" | "DELETED" | "KEPT";
+export type PhotoStatus = "NEW" | "DUPLICATE" | "TRASH_CANDIDATE" | "PHOTO" | "ANALYZED" | "KEPT" | "DELETED";
 export type DuplicateKind = "EXACT" | "NEAR";
+export type Category = "PHOTO" | "SCREENSHOT_CHAT" | "DOCUMENT_NOTE" | "MEME_OTHER";
+export type ReviewFilter = "all" | "SCREENSHOT_CHAT" | "DOCUMENT_NOTE" | "MEME_OTHER" | "DUPLICATE" | "UNREADABLE";
+export type StageName = "ingest" | "triage" | "analysis";
 
 export interface Archive {
   id: number;
   path: string;
+  output_dir: string | null;
+  label: string | null;
   status: ArchiveStatus;
   error: string | null;
   files_total: number;
@@ -51,12 +56,37 @@ export interface Photo {
   camera_make: string | null;
   camera_model: string | null;
   error: string | null;
+  category: Category | null;
+  category_confidence: number | null;
+  category_reason: string | null;
+  triaged_at: string | null;
+  triage_attempts: number;
+  ai_error: string | null;
+  scene: string | null;
+  scene_description: string | null;
+  location_name: string | null;
+  faces_count: number | null;
+  analyzed_at: string | null;
+  kept_by_user: boolean;
+  deleted_at: string | null;
+  sorted_path: string | null;
   created_at: string;
   updated_at: string;
 }
 
+export interface Face {
+  id: number;
+  person_id: number | null;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  det_score: number;
+}
+
 export interface PhotoDetail extends Photo {
   duplicates: Photo[];
+  faces: Face[];
 }
 
 export interface Page<T> {
@@ -66,18 +96,66 @@ export interface Page<T> {
   items: T[];
 }
 
-export interface DuplicateGroup {
-  original: Photo;
-  duplicates: Photo[];
-}
-
 export interface Stats {
   archives_by_status: Record<ArchiveStatus, number>;
   photos_total: number;
   photos_by_status: Record<PhotoStatus, number>;
   duplicates_by_kind: Record<DuplicateKind, number>;
+  categories: Record<Category, number>;
+  unreadable: number;
+  triage_failed: number;
+  persons: number;
+  faces: number;
   skipped_extensions: Record<string, number>;
-  worker: { running: boolean; current_archive_id: number | null };
+}
+
+export interface Stage {
+  name: StageName;
+  enabled: boolean;
+  running: boolean;
+  current: string | null;
+  queue: number;
+  done_last_5_min: number;
+  per_minute: number;
+  last_error: string | null;
+  offline_until: string | null;
+}
+
+export interface PipelineState {
+  paused: boolean;
+  stages: Stage[];
+  ingest_progress: { archive_id: number; name: string; processed: number; total: number } | null;
+  triage_ai: { base_url: string; model: string; json_schema: boolean };
+  analysis_ai: { base_url: string; model: string; json_schema: boolean };
+  faces: { enabled: boolean; available: boolean; reason: string | null };
+  output_dirs: string[];
+  /** PHOTOAI_OUTPUT_DIR z .env; null = folder PhotoAI obok ZIP-ów. */
+  output_dir: string | null;
+}
+
+export interface OrganizeResult {
+  sorted_new: number;
+  already_sorted: number;
+  missing_files: number;
+  persons: number;
+  person_links: number;
+  hardlinks: boolean;
+  sorted_dirs: string[];
+}
+
+export interface Person {
+  id: number;
+  name: string | null;
+  folder_name: string;
+  faces: number;
+  photos: number;
+  sample_photo_ids: number[];
+}
+
+export interface ReviewResult {
+  changed: number;
+  skipped: number;
+  failed: { id: number; reason: string }[];
 }
 
 export interface ImportCandidate {
@@ -89,7 +167,11 @@ export interface ImportCandidate {
   archive_status: ArchiveStatus | null;
 }
 
-export interface ImportListing {
-  import_dirs: string[];
-  items: ImportCandidate[];
+export interface BrowseResult {
+  path: string | null;
+  parent: string | null;
+  roots: string[];
+  dirs: { name: string; path: string }[];
+  zips: ImportCandidate[];
+  helper_dir: string | null;
 }

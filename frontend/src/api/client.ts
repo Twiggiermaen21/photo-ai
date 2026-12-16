@@ -1,13 +1,16 @@
 import type {
   Archive,
-  DuplicateGroup,
-  DuplicateKind,
   EnqueueResult,
-  ImportListing,
+  BrowseResult,
+  OrganizeResult,
   Page,
+  Person,
   Photo,
   PhotoDetail,
   PhotoStatus,
+  PipelineState,
+  ReviewFilter,
+  ReviewResult,
   Stats,
 } from "./types";
 
@@ -93,11 +96,35 @@ export const api = {
   enqueue: (paths: string[]) =>
     json<EnqueueResult>("/api/archives", { method: "POST", body: JSON.stringify({ paths }) }),
   retry: (id: number) => json<Archive>(`/api/archives/${id}/retry`, { method: "POST" }),
-  imports: () => json<ImportListing>("/api/imports"),
-  photos: (p: { status?: PhotoStatus | null; archive_id?: number | null; sort?: "added" | "taken"; limit: number; offset: number }) =>
-    json<Page<Photo>>(`/api/photos${query(p)}`),
+  removeFromQueue: (id: number) => send(`/api/archives/${id}`, { method: "DELETE" }),
+  browse: (path: string | null, recursive = false) =>
+    json<BrowseResult>(`/api/browse${query({ path, recursive: recursive ? "true" : null })}`),
+  photos: (p: {
+    status?: PhotoStatus | null;
+    archive_id?: number | null;
+    person_id?: number | null;
+    sort?: "added" | "taken";
+    limit: number;
+    offset: number;
+  }) => json<Page<Photo>>(`/api/photos${query(p)}`),
   photo: (id: number) => json<PhotoDetail>(`/api/photos/${id}`),
-  duplicateGroups: (p: { kind?: DuplicateKind | null; limit: number; offset: number }) =>
-    json<Page<DuplicateGroup>>(`/api/duplicate-groups${query(p)}`),
+
+  pipeline: () => json<PipelineState>("/api/pipeline"),
+  pause: () => send("/api/pipeline/pause", { method: "POST" }),
+  resume: () => send("/api/pipeline/resume", { method: "POST" }),
+  organize: () => json<OrganizeResult>("/api/pipeline/organize", { method: "POST" }),
+  recluster: () => json<{ faces: number; persons: number; unassigned: number }>("/api/pipeline/recluster", { method: "POST" }),
+  retryFailedTriage: () => json<{ requeued: number }>("/api/pipeline/retry-failed-triage", { method: "POST" }),
+
+  review: (p: { filter: ReviewFilter; limit: number; offset: number }) => json<Page<Photo>>(`/api/review${query(p)}`),
+  reviewCounts: () => json<Record<ReviewFilter, number>>("/api/review/counts"),
+  reviewIds: (filter: ReviewFilter) => json<{ ids: number[] }>(`/api/review/ids${query({ filter })}`),
+  keep: (ids: number[]) => json<ReviewResult>("/api/review/keep", { method: "POST", body: JSON.stringify({ ids }) }),
+  deletePermanently: (ids: number[]) =>
+    json<ReviewResult>("/api/review/delete", { method: "POST", body: JSON.stringify({ ids, confirm: true }) }),
+
+  persons: () => json<Person[]>("/api/persons"),
+  renamePerson: (id: number, name: string) =>
+    json<Person>(`/api/persons/${id}`, { method: "PATCH", body: JSON.stringify({ name }) }),
   thumbnail: async (id: number, size: number) => (await send(`/api/photos/${id}/thumbnail?size=${size}`)).blob(),
 };
