@@ -56,10 +56,15 @@ export function PhotoDrawer({ photoId, archives, onNavigate, onClose }: Props) {
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
     closeRef.current?.focus();
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
+    // Faza przechwytywania + stopPropagation: panel bywa otwarty nad przeglądarką zdjęć
+    // i to on ma dostać Esc/strzałki, a nie przeglądarka pod spodem.
+    const onKey = (e: KeyboardEvent) => {
+      e.stopPropagation();
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey, true);
     return () => {
-      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("keydown", onKey, true);
       previous?.focus?.();
     };
   }, [onClose]);
@@ -69,7 +74,7 @@ export function PhotoDrawer({ photoId, archives, onNavigate, onClose }: Props) {
   const inReview = photo && (photo.status === "DUPLICATE" || photo.status === "TRASH_CANDIDATE");
 
   return (
-    <div className="fixed inset-0 z-40 flex justify-end bg-ink/30" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="fixed inset-0 z-[55] flex justify-end bg-ink/30" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <aside
         role="dialog"
         aria-modal="true"

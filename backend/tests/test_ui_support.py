@@ -26,6 +26,11 @@ def test_thumbnail_is_jpeg_cached_by_sha(client, tmp_path, settings):
     assert max(Image.open(io.BytesIO(r.content)).size) == 320
     assert list(settings.thumbnails_dir.rglob(f"{p['A.jpg']['sha256']}.jpg"))
 
+    # duży podgląd do przeglądarki pełnoekranowej: nie powiększa ponad oryginał
+    big = client.get(f"/api/photos/{p['A.jpg']['id']}/thumbnail", params={"size": 2048})
+    assert big.status_code == 200
+    assert max(Image.open(io.BytesIO(big.content)).size) == min(2048, max(p["A.jpg"]["width"], p["A.jpg"]["height"]))
+
     # duplikat leży w duplicates/ – podgląd nadal działa
     assert client.get(f"/api/photos/{p['A_copy.jpg']['id']}/thumbnail").status_code == 200
     assert client.get(f"/api/photos/{p['broken.jpg']['id']}/thumbnail").status_code == 422

@@ -3,6 +3,7 @@ import { api } from "../api/client";
 import type { Photo, PipelineState, ReviewFilter, Stats } from "../api/types";
 import { Print } from "../components/Print";
 import { StageCard } from "../components/StageCard";
+import { Viewer } from "../components/Viewer";
 import { Button, Modal, Notice, useToast } from "../components/ui";
 import { CATEGORY_LABEL, count, fileName, num, reviewNote } from "../lib/format";
 import { usePolling } from "../lib/hooks";
@@ -57,13 +58,16 @@ export function Cleanup({ stats, pipeline, openPhoto, refresh }: Props) {
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [viewer, setViewer] = useState<number | null>(null);
   const counts = usePolling(api.reviewCounts, 3000);
   const request = useRef(0);
+  const loadingRef = useRef(false);
 
   const load = useCallback(
     async (offset = 0) => {
       const id = ++request.current;
       setLoading(true);
+      loadingRef.current = true;
       try {
         const page = await api.review({ filter, limit: PAGE, offset });
         if (id !== request.current) return;
@@ -73,7 +77,10 @@ export function Cleanup({ stats, pipeline, openPhoto, refresh }: Props) {
       } catch (e) {
         if (id === request.current) setError(e instanceof Error ? e.message : String(e));
       } finally {
-        if (id === request.current) setLoading(false);
+        if (id === request.current) {
+          setLoading(false);
+          loadingRef.current = false;
+        }
       }
     },
     [filter],
@@ -81,8 +88,13 @@ export function Cleanup({ stats, pipeline, openPhoto, refresh }: Props) {
 
   useEffect(() => {
     setSelected(new Set());
+    setViewer(null);
     load(0);
   }, [load]);
+
+  const loadMore = useCallback(() => {
+    if (!loadingRef.current) load(items.length);
+  }, [load, items.length]);
 
   const toggle = (p: Photo) =>
     setSelected((s) => {
@@ -108,6 +120,26 @@ export function Cleanup({ stats, pipeline, openPhoto, refresh }: Props) {
       toast(e instanceof Error ? e.message : String(e), "error");
     } finally {
       setBusy(false);
+    }
+  };
+
+  /** Jeden plik (z siatki albo przeglądarki): bez przeładowania listy, żeby nie zgubić miejsca. */
+  const keepOne = async (p: Photo) => {
+    try {
+      await api.keep([p.id]);
+      setItems((prev) => prev.filter((x) => x.id !== p.id));
+      setTotal((t) => Math.max(0, t - 1));
+      setSelected((s) => {
+        if (!s.has(p.id)) return s;
+        const next = new Set(s);
+        next.delete(p.id);
+        return next;
+      });
+      toast(`Zachowano ${fileName(p.path_in_archive)}. Wraca do folderu Zdjecia.`);
+      counts.refresh();
+      refresh();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : String(e), "error");
     }
   };
 
@@ -225,10 +257,14 @@ export function Cleanup({ stats, pipeline, openPhoto, refresh }: Props) {
         {items.length > 0 && (
           <>
             <p className="mt-4 text-sm text-ink-soft">
-              Kliknij odbitkę, żeby zaznaczyć ją do usunięcia. Pokazano {num(items.length)} z {num(total)}.
+              Kliknij odbitkę, żeby zaznaczyć ją do usunięcia, albo{" "}
+              <button type="button" className="font-semibold text-ink underline underline-offset-4" onClick={() => setViewer(0)}>
+                przeglądaj na pełnym ekranie
+              </button>
+              . Pokazano {num(items.length)} z {num(total)}.
             </p>
             <ul className="mt-3 grid grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))] gap-x-5 gap-y-7">
-              {items.map((p) => {
+              {items.map((p, i) => {
                 const isSelected = selected.has(p.id);
                 return (
                   <li key={p.id}>
@@ -242,11 +278,11 @@ export function Cleanup({ stats, pipeline, openPhoto, refresh }: Props) {
                       caption={caption(p)}
                       footer={
                         <div className="flex gap-3 text-xs">
-                          <button type="button" className="font-semibold text-ok hover:underline" disabled={busy} onClick={() => keep([p.id])}>
+                          <button type="button" className="font-semibold text-ok hover:underline" disabled={busy} onClick={() => keepOne(p)}>
                             Zachowaj
                           </button>
-                          <button type="button" className="text-ink-soft hover:text-ink hover:underline" onClick={() => openPhoto(p.id)}>
-                            Podgląd
+                          <button type="button" className="text-ink-soft hover:text-ink hover:underline" onClick={() => setViewer(i)}>
+                            Powiększ
                           </button>
                         </div>
                       }
@@ -296,6 +332,19 @@ export function Cleanup({ stats, pipeline, openPhoto, refresh }: Props) {
             </Button>
           </div>
         </div>
+      )}
+
+      {viewer !== null && items.length > 0 && (
+        <Viewer
+          items={items}
+          index={viewer}
+          total={total}
+          onIndex={setViewer}
+          onClose={() => setViewer(null)}
+          onLoadMore={loadMore}
+          onDetails={openPhoto}
+          review={{ selected, toggle, keep: keepOne }}
+        />
       )}
 
       {confirming && (

@@ -9,7 +9,8 @@ from PIL import Image, ImageOps
 
 from . import imaging  # noqa: F401  – rejestruje obsługę HEIC
 
-THUMBNAIL_SIZES = (320, 1280)
+# 320 – siatka, 1280 – panel szczegółów, 2048 – pełnoekranowa przeglądarka (z powiększeniem)
+THUMBNAIL_SIZES = (320, 1280, 2048)
 
 
 def thumbnail_path(root: Path, sha256: str, size: int) -> Path:
@@ -32,6 +33,6 @@ def ensure_thumbnail(source: Path, target: Path, size: int) -> Path:
             img = img.convert("RGB")
         target.parent.mkdir(parents=True, exist_ok=True)
         tmp = target.with_name(f"{target.stem}.{uuid.uuid4().hex}.tmp")
-        img.save(tmp, "JPEG", quality=82, optimize=True)
+        img.save(tmp, "JPEG", quality=82 if size <= 1280 else 88, optimize=True)
     os.replace(tmp, target)  # atomowo – równoległe żądania nie widzą połowy pliku
     return target

@@ -3,6 +3,7 @@ import { api } from "../api/client";
 import type { OrganizeResult, Person, Photo, PipelineState, Stats } from "../api/types";
 import { Print, useThumb } from "../components/Print";
 import { StageCard } from "../components/StageCard";
+import { Viewer } from "../components/Viewer";
 import { Button, Notice, Panel, useToast } from "../components/ui";
 import { count, date, fromLocal, num } from "../lib/format";
 import { useInView, usePolling } from "../lib/hooks";
@@ -107,12 +108,15 @@ export function Organize({ stats, pipeline, openPhoto, refresh }: Props) {
   const [loading, setLoading] = useState(false);
   const [working, setWorking] = useState<"organize" | "recluster" | null>(null);
   const [result, setResult] = useState<OrganizeResult | null>(null);
+  const [viewer, setViewer] = useState<number | null>(null);
   const request = useRef(0);
+  const loadingRef = useRef(false);
 
   const load = useCallback(
     async (offset = 0) => {
       const id = ++request.current;
       setLoading(true);
+      loadingRef.current = true;
       try {
         const page = await api.photos({ status: "ANALYZED", person_id: personId, sort: "taken", limit: PAGE, offset });
         if (id !== request.current) return;
@@ -121,15 +125,23 @@ export function Organize({ stats, pipeline, openPhoto, refresh }: Props) {
       } catch (e) {
         if (id === request.current) toast(e instanceof Error ? e.message : String(e), "error");
       } finally {
-        if (id === request.current) setLoading(false);
+        if (id === request.current) {
+          setLoading(false);
+          loadingRef.current = false;
+        }
       }
     },
     [personId, toast],
   );
 
   useEffect(() => {
+    setViewer(null);
     load(0);
   }, [load]);
+
+  const loadMore = useCallback(() => {
+    if (!loadingRef.current) load(photos.length);
+  }, [load, photos.length]);
 
   const analyzed = stats?.photos_by_status.ANALYZED ?? 0;
   const analysis = pipeline?.stages.find((s) => s.name === "analysis");
@@ -255,9 +267,9 @@ export function Organize({ stats, pipeline, openPhoto, refresh }: Props) {
           </p>
         ) : (
           <ul className="mt-4 grid grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))] gap-x-5 gap-y-7">
-            {photos.map((p) => (
+            {photos.map((p, i) => (
               <li key={p.id}>
-                <Print photo={p} onClick={() => openPhoto(p.id)} caption={photoCaption(p)} />
+                <Print photo={p} onClick={() => setViewer(i)} caption={photoCaption(p)} />
               </li>
             ))}
           </ul>
@@ -270,6 +282,18 @@ export function Organize({ stats, pipeline, openPhoto, refresh }: Props) {
           </div>
         )}
       </section>
+
+      {viewer !== null && photos.length > 0 && (
+        <Viewer
+          items={photos}
+          index={viewer}
+          total={total}
+          onIndex={setViewer}
+          onClose={() => setViewer(null)}
+          onLoadMore={loadMore}
+          onDetails={openPhoto}
+        />
+      )}
     </div>
   );
 }

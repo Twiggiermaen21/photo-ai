@@ -5,9 +5,13 @@ import { api } from "../api/client";
 // równoległych żądań, a LRU zwalnia pamięć najdawniej oglądanych podglądów.
 
 const MAX_PARALLEL = 6;
-const MAX_CACHED = 600;
+// Małe podglądy (~30 KB) trzymamy masowo, duże (do ~600 KB) tylko kilkanaście najnowszych.
+const LARGE_FROM = 1280;
+const MAX_CACHED = { small: 600, large: 16 };
 
-const cache = new Map<string, string | null>(); // null = nie da się wyświetlić
+type Bucket = keyof typeof MAX_CACHED;
+const caches: Record<Bucket, Map<string, string | null>> = { small: new Map(), large: new Map() }; // null = nie da się wyświetlić
+const bucketOf = (size: number): Bucket => (size >= LARGE_FROM ? "large" : "small");
 const inflight = new Map<string, Promise<string | null>>();
 let active = 0;
 const waiting: Array<() => void> = [];
@@ -23,9 +27,11 @@ async function slot<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
-function remember(key: string, url: string | null) {
+function remember(key: string, size: number, url: string | null) {
+  const bucket = bucketOf(size);
+  const cache = caches[bucket];
   cache.set(key, url);
-  while (cache.size > MAX_CACHED) {
+  while (cache.size > MAX_CACHED[bucket]) {
     const [oldKey, oldUrl] = cache.entries().next().value as [string, string | null];
     cache.delete(oldKey);
     if (oldUrl) URL.revokeObjectURL(oldUrl);
@@ -34,6 +40,7 @@ function remember(key: string, url: string | null) {
 
 export function cachedThumb(id: number, size: number): string | null | undefined {
   const key = `${id}:${size}`;
+  const cache = caches[bucketOf(size)];
   if (!cache.has(key)) return undefined;
   const url = cache.get(key)!;
   cache.delete(key); // odśwież pozycję w LRU
@@ -51,7 +58,7 @@ export function loadThumb(id: number, size: number): Promise<string | null> {
       .then((blob) => URL.createObjectURL(blob))
       .catch(() => null)
       .then((url) => {
-        remember(key, url);
+        remember(key, size, url);
         inflight.delete(key);
         return url;
       });
