@@ -1,0 +1,60 @@
+# Uruchomienie na Linuksie:
+#   cp .env.example .env    # ustaw PHOTOS_DIR, OUTPUT_DIR i adresy modeli AI
+#   docker compose up -d --build
+#   docker compose exec app cat /data/api_token   # token do logowania w UI
+# UI: http://127.0.0.1:8000
+
+name: photoai
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: photoai
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-photoai}
+      POSTGRES_DB: photoai
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U photoai -d photoai"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    # Bez publikowania portu: bazę widzi tylko aplikacja. Do pracy lokalnej poza Dockerem
+    # odkomentuj (5433, żeby nie kolidować z PostgreSQL zainstalowanym w systemie):
+    # ports:
+    #   - "127.0.0.1:5433:5432"
+
+  app:
+    build: .
+    image: photoai:latest
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    # Pliki w zdjęciach i wynikach powstają z prawami tego użytkownika (id -u / id -g na hoście).
+    user: "${PUID:-1000}:${PGID:-1000}"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      # Ścieżki i baza są stałe wewnątrz kontenera; na hoście wskazują je PHOTOS_DIR i OUTPUT_DIR.
+      PHOTOAI_DATABASE_URL: postgresql+psycopg://photoai:${POSTGRES_PASSWORD:-photoai}@db:5432/photoai
+      PHOTOAI_DATA_DIR: /data
+      PHOTOAI_BROWSE_ROOTS: /mnt/zdjecia
+      PHOTOAI_OUTPUT_DIR: /mnt/wyniki
+    volumes:
+      # Katalog z archiwami ZIP – widoczny w zakładce 1 jako /mnt/zdjecia, tylko do odczytu.
+      - ${PHOTOS_DIR:?Ustaw PHOTOS_DIR w .env}:/mnt/zdjecia:ro
+      # Folder wyników: Oczekujace, Zdjecia, Kosz, Powtorzenia, Nieczytelne, Posortowane.
+      - ${OUTPUT_DIR:?Ustaw OUTPUT_DIR w .env}:/mnt/wyniki
+      # Token API, podglądy, modele twarzy (buffalo_l ~300 MB, pobierany przy pierwszym użyciu).
+      - appdata:/data
+    ports:
+      # Domyślnie tylko z tego komputera. Dostęp z LAN: APP_BIND=0.0.0.0 (token i tak jest wymagany).
+      - "${APP_BIND:-127.0.0.1}:${APP_PORT:-8000}:8000"
+
+volumes:
+  pgdata:
+  appdata:

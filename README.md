@@ -1,102 +1,175 @@
 # Photo AI – porządkowanie zdjęć z archiwów ZIP
 
+Aplikacja do uporządkowania dużego archiwum zdjęć (np. eksportów z Google Photos albo kopii telefonów spakowanych do ZIP-ów). Wszystko działa lokalnie: modele językowo-wizyjne działają w Twojej sieci LAN (LM Studio albo llama-server), a twarze rozpoznaje insightface na CPU.
+
+Interfejs ma trzy zakładki, ułożone w kolejności pracy:
+
+1. **Rozpakowanie.** Przeglądasz katalog na serwerze, zaznaczasz archiwa ZIP i dodajesz je do kolejki. Archiwa są rozpakowywane po kolei do folderu wyników z `.env`. Przy rozpakowaniu liczę SHA-256 i pHash, odczytuję EXIF, a identyczne i niemal identyczne zdjęcia odkładam do `Powtorzenia/`.
+2. **Odsiew śmieci.** Szybki model VLM ocenia każde zdjęcie. Zrzuty czatów, zdjęcia kartek, paragonów i pustych stron oraz memy trafiają do `Kosz/`. W poczekalni przeglądasz je razem z powtórzeniami. Pomyłki przywracasz przyciskiem **Zachowaj**, a resztę usuwasz na dobre po potwierdzeniu.
+3. **Porządkowanie.** Dla czystych zdjęć odczytuję datę z EXIF i miejsce z GPS (offline, GeoNames), a gdy zdjęcie nie ma GPS, dokładny model nazywa scenerię. Rozpoznaję też twarze i grupuję je w osoby (DBSCAN). Przycisk **Utwórz foldery** układa zdjęcia w `Posortowane/Rok/Miesiąc/Miejsce_lub_sceneria/` oraz `Posortowane/Osoby/Osoba_N/`.
+
+Oryginalne pliki ZIP nigdy nie są zmieniane.
+
+## Folder wyników
+
 ```
-photo-ai/
-├── backend/                     # FastAPI + SQLite
-│   ├── app/
-│   │   ├── main.py              # fabryka aplikacji, start/stop workera (lifespan)
-│   │   ├── config.py            # ustawienia (zmienne PHOTOAI_*)
-│   │   ├── db.py                # silnik SQLite (WAL), sesje
-│   │   ├── models.py            # tabele: archives, photos + statusy
-│   │   ├── schemas.py           # modele Pydantic dla API
-│   │   ├── api/                 # endpointy REST (/api/...)
-│   │   │   ├── archives.py
-│   │   │   ├── photos.py
-│   │   │   └── stats.py
-│   │   ├── services/            # logika bez zależności od HTTP
-│   │   │   ├── extractor.py     # bezpieczne wypakowanie ZIP (zip-slip, limit rozmiaru)
-│   │   │   ├── imaging.py       # SHA-256, pHash, EXIF (data, GPS, aparat)
-│   │   │   └── dedup.py         # indeks duplikatów + decyzje DUPLICATE
-│   │   └── worker/
-│   │       └── ingest.py        # asynchroniczny worker (Etap 1)
-│   ├── tests/
-│   ├── data/                    # (generowane) baza + workspace/{extracted,duplicates}
-│   └── requirements*.txt
-└── frontend/                    # UI – kolejne etapy (patrz frontend/README.md)
+<PHOTOAI_OUTPUT_DIR>/                np. /home/ja/Zdjecia/PhotoAI
+├── Oczekujace/<archiwum>/...        świeżo rozpakowane, czekają na odsiew
+├── Zdjecia/<archiwum>/...           prawdziwe zdjęcia (po odsiewie lub „Zachowaj”)
+├── Kosz/
+│   ├── Zrzuty_ekranu/<archiwum>/...
+│   ├── Notatki_i_paragony/<archiwum>/...
+│   └── Memy_i_grafiki/<archiwum>/...
+├── Powtorzenia/<archiwum>/...       kopie 1:1 i niemal identyczne ujęcia
+├── Nieczytelne/<archiwum>/...       pliki, których nie da się otworzyć
+└── Posortowane/
+    ├── 2019/07/Gdansk/IMG_0001.jpg
+    ├── 2019/08/plaza/IMG_0154.jpg
+    ├── Bez_daty/las/...
+    └── Osoby/Osoba_1/...            nazwa folderu zmienia się po nadaniu imienia w UI
 ```
 
-## Uruchomienie
+`<archiwum>` to nazwa pliku ZIP. Wewnątrz zachowana jest struktura katalogów z archiwum. Plik przenosi się między folderami razem ze zmianą statusu. `Posortowane/` zawiera twarde dowiązania do plików z `Zdjecia/`, więc nie zajmuje dodatkowego miejsca. Jeśli system plików nie obsługuje dowiązań, pliki są kopiowane.
 
-Baza danych to **PostgreSQL 17**. Do pracy lokalnej uruchom ją w kontenerze. Port 5433 jest wybrany po to, żeby nie kolidować z PostgreSQL zainstalowanym w systemie:
+Gdy `PHOTOAI_OUTPUT_DIR` nie jest ustawiony, folder `PhotoAI/` powstaje obok każdego wybranego ZIP-a.
 
-```powershell
-docker run -d --name photoai-postgres --restart unless-stopped `
-  -e POSTGRES_USER=photoai -e POSTGRES_PASSWORD=photoai -e POSTGRES_DB=photoai `
+## Docker na Linuksie (zalecane)
+
+```bash
+cp .env.example .env
+nano .env                  # PHOTOS_DIR, OUTPUT_DIR, PUID/PGID, adresy modeli AI
+mkdir -p "$(grep ^OUTPUT_DIR .env | cut -d= -f2)"
+docker compose up -d --build
+docker compose exec app cat /data/api_token     # token do wpisania w UI
+```
+
+Po starcie UI jest pod http://127.0.0.1:8000.
+
+- `PHOTOS_DIR` to katalog z archiwami ZIP. W kontenerze jest widoczny jako `/mnt/zdjecia` i zamontowany tylko do odczytu.
+- `OUTPUT_DIR` to folder wyników, w kontenerze `/mnt/wyniki`. Utwórz go przed pierwszym startem, inaczej Docker założy go jako root.
+- `PUID`/`PGID` (wynik `id -u` i `id -g`) to właściciel plików tworzonych w folderze wyników.
+- Baza PostgreSQL 17 działa w osobnym kontenerze `db` z wolumenem `pgdata`. Token, podglądy i model twarzy (buffalo_l, ok. 300 MB, pobierany przy pierwszym użyciu) leżą w wolumenie `appdata`.
+- Aplikacja działa jako jeden proces, bo worker w tle jest częścią aplikacji. Nie uruchamiaj kilku replik.
+- `APP_BIND=0.0.0.0` udostępnia UI w sieci LAN. Token jest wtedy nadal wymagany, ale połączenie nie jest szyfrowane, więc w niezaufanej sieci postaw przed aplikacją reverse proxy z HTTPS.
+
+Aktualizacja: `git pull && docker compose up -d --build`. Schemat bazy uzupełnia się sam przy starcie.
+
+## Modele AI
+
+Oba modele to dowolne modele wizyjne udostępniane przez API zgodne z OpenAI (`/v1/chat/completions`), np. Qwen2.5-VL w LM Studio. Adresy ustawia się w `.env` (`PHOTOAI_TRIAGE_*`, `PHOTOAI_ANALYSIS_*`) albo na górze [backend/app/config.py](backend/app/config.py).
+
+| Zmienna | Rola | Domyślnie |
+|---|---|---|
+| `PHOTOAI_TRIAGE_HOST` / `_PORT` / `_MODEL` | zakładka 2: szybki odsiew | `192.168.1.50`, `1234`, `qwen2.5-vl-3b-instruct` |
+| `PHOTOAI_ANALYSIS_HOST` / `_PORT` / `_MODEL` | zakładka 3: sceneria bez GPS | `192.168.1.50`, `1234`, `qwen2.5-vl-7b-instruct` |
+| `PHOTOAI_TRIAGE_CONCURRENCY`, `PHOTOAI_ANALYSIS_CONCURRENCY` | równoległe żądania | `2`, `1` |
+| `PHOTOAI_TRIAGE_MAX_SIDE`, `PHOTOAI_ANALYSIS_MAX_SIDE` | dłuższy bok obrazu wysyłanego do modelu | `768`, `1024` |
+| `PHOTOAI_TRIAGE_ENABLED`, `PHOTOAI_ANALYSIS_ENABLED`, `PHOTOAI_FACES_ENABLED` | wyłączenie etapu | `true` |
+
+- Obrazy są zmniejszane w pamięci, a pliki na dysku zostają nietknięte.
+- Odpowiedź jest wymuszana jako JSON przez `response_format` z `json_schema`. Gdy serwer tego nie obsługuje, aplikacja przełącza się na sam prompt i parsuje odpowiedź.
+- Gdy serwer AI przestaje odpowiadać (np. zerwany LAN albo wyłączony komputer z GPU), żądanie jest ponawiane z rosnącym odstępem, a potem etap robi przerwę i wraca sam. Postęp jest zapisany w bazie, więc nic nie ginie.
+
+## Uruchomienie bez Dockera (programowanie)
+
+```bash
+# baza (port 5433, żeby nie kolidować z PostgreSQL zainstalowanym w systemie)
+docker run -d --name photoai-postgres --restart unless-stopped \
+  -e POSTGRES_USER=photoai -e POSTGRES_PASSWORD=photoai -e POSTGRES_DB=photoai \
   -p 127.0.0.1:5433:5432 -v photoai-pgdata:/var/lib/postgresql/data postgres:17-alpine
+
+cp .env.example .env        # backend sam wczytuje .env z katalogu głównego albo backend/
 
 cd backend
 python -m venv .venv
-.venv\Scripts\pip install -r requirements-dev.txt
-.venv\Scripts\python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+.venv/bin/pip install -r requirements-dev.txt          # Windows: .venv\Scripts\pip
+.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+
+cd ../frontend
+npm install
+npm run dev                 # http://127.0.0.1:5173, /api przekierowane na :8000
 ```
 
-Inną bazę wskazuje się przez `PHOTOAI_DATABASE_URL`, np. `postgresql+psycopg://user:haslo@host:5432/photoai`.
+Po `npm run build` backend serwuje gotowy frontend z `frontend/dist` pod `/`. Dokumentacja API jest pod `/docs`.
 
-Dokumentacja API jest pod http://127.0.0.1:8000/docs.
+Testy uruchamiasz poleceniem `.venv/bin/python -m pytest` w katalogu `backend/`. Korzystają z bazy `photoai_test` w kontenerze, którą same zakładają i czyszczą. Z `PHOTOAI_TEST_DATABASE_URL=sqlite` używają SQLite i nie potrzebują Dockera. Model AI zastępuje w testach lokalny serwer z fałszywymi odpowiedziami.
 
-Testy uruchamia `.venv\Scripts\python -m pytest`. Domyślnie korzystają z bazy `photoai_test` w tym samym kontenerze: zakładają ją same i czyszczą przed każdym testem. Ustawienie `PHOTOAI_TEST_DATABASE_URL=sqlite` przełącza je na szybki SQLite, który nie wymaga Dockera.
+## Bezpieczeństwo
 
-### Token API
+- Wszystkie endpointy poza `/api/health` wymagają nagłówka `X-API-Token`. Token pochodzi z `PHOTOAI_API_TOKEN` albo jest generowany do `<data>/api_token`. Własny nagłówek i brak CORS blokują żądania ze skryptów na obcych stronach (CSRF, DNS rebinding).
+- UI pozwala przeglądać i importować tylko katalogi z `PHOTOAI_BROWSE_ROOTS`. Domyślnie jest to katalog domowy, a w Dockerze `/mnt/zdjecia`. Ścieżki spoza tych katalogów są odrzucane, zanim serwer sprawdzi, czy w ogóle istnieją.
+- Przy rozpakowaniu aplikacja chroni przed zip-slip (ścieżki `../`, absolutne) i zip-bombą (limit `PHOTOAI_MAX_ARCHIVE_BYTES`, domyślnie 100 GiB).
+- Trwale usunąć można tylko pliki z poczekalni (kosz, powtórzenia, nieczytelne), i tylko z `confirm: true`. Serwer sprawdza status każdego pliku sam, niezależnie od tego, co przyśle UI.
+- Nagłówki CSP i `frame-ancestors 'none'` chronią UI.
 
-API przyjmuje dowolne ścieżki z dysku serwera, więc uruchamiaj je tylko na `127.0.0.1`. Wszystkie endpointy poza `/api/health` wymagają nagłówka `X-API-Token`:
+## Statusy zdjęć
 
-- z `PHOTOAI_API_TOKEN`, a jeśli zmienna nie jest ustawiona – z pliku `backend/data/api_token`, generowanego przy pierwszym starcie;
-- w `/docs` token wpisuje się przyciskiem **Authorize**.
+| Status | Znaczenie | Folder |
+|---|---|---|
+| `NEW` | rozpakowane, czeka na odsiew (z `error` = nieczytelne) | `Oczekujace/`, `Nieczytelne/` |
+| `DUPLICATE` | kopia lub niemal identyczne ujęcie innego zdjęcia | `Powtorzenia/` |
+| `TRASH_CANDIDATE` | zrzut ekranu, kartka, mem – czeka na decyzję | `Kosz/...` |
+| `PHOTO` | prawdziwe zdjęcie, czeka na analizę | `Zdjecia/` |
+| `ANALYZED` | ma datę, miejsce lub sceneria i twarze | `Zdjecia/` (+ `Posortowane/`) |
+| `KEPT` | zachowane ręcznie z poczekalni, trafia do analizy | `Zdjecia/` |
+| `DELETED` | usunięte z dysku, zostaje wpis w bazie | – |
 
-```powershell
-$h = @{ "X-API-Token" = (Get-Content backend\data\api_token) }
-Invoke-RestMethod -Method Post http://127.0.0.1:8000/api/archives -Headers $h `
-  -ContentType application/json -Body '{"paths": ["D:/zdjecia/2019.zip"]}'
-```
-
-Nagłówek niestandardowy plus brak CORS sprawiają, że skrypt na obcej stronie w przeglądarce nie wywoła API (CSRF, DNS rebinding) – nawet bez znajomości tokenu.
-
-## Etap 1: przepływ
-
-1. `POST /api/archives {"paths": ["D:/zdjecia/2019.zip", ...]}` – archiwum trafia do tabeli `archives` jako `PENDING`. Tabela jest kolejką, więc zlecenia przetrwają restart; przerwane (`PROCESSING`) wracają do kolejki przy starcie.
-2. Worker bierze archiwa po kolei i wypakowuje **tylko pliki graficzne** do `data/workspace/extracted/<archive_id>/`. Inne pliki (txt, wideo, `__MACOSX`) są pomijane: liczone w `files_skipped`, a rozkład wg rozszerzeń (`skipped_extensions`, np. `{".mp4": 12, ".mov": 3}`) trafia do archiwum, logu i sumarycznie do `/api/stats` – pod planowanie modułu wideo.
-3. Dla każdego pliku (równolegle w puli wątków): SHA-256, pHash (64 bit, liczony po uwzględnieniu orientacji EXIF), wymiary, EXIF `DateTimeOriginal`, GPS, aparat. Pliki wieloklatkowe (HEIC z serii/Live Photo) są analizowane po klatce głównej.
-4. Deduplikacja (sekwencyjnie, w kolejności z archiwum):
-   - ten sam SHA-256 → `DUPLICATE` / `EXACT`,
-   - odległość Hamminga pHash ≤ 4 (`PHOTOAI_PHASH_THRESHOLD`) → `DUPLICATE` / `NEAR`,
-   - duplikat jest przenoszony do `data/workspace/duplicates/<archive_id>/`, a `duplicate_of_id` wskazuje oryginał.
-   - Jeśli nowe zdjęcie jest **lepszą wersją** istniejącego (więcej pikseli → ma datę EXIF → większy plik), a istniejące ma jeszcze status `NEW`, role się zamieniają: nowe zostaje oryginałem, stare idzie do duplikatów.
-5. Pozostałe zdjęcia mają status `NEW` i są wejściem do kolejnych etapów (`TRASH_CANDIDATE`, `PHOTO_ANALYZED`, `KEPT`, `DELETED`).
-
-Wyszukiwanie podobnych pHash nie porównuje z całą bazą: indeks w pamięci dzieli hash na 5 fragmentów (przy progu 4 co najmniej jeden musi się zgadzać), więc działa szybko także przy setkach tysięcy zdjęć.
+Duplikaty wykrywa SHA-256 (kopie 1:1) oraz odległość Hamminga pHash ≤ `PHOTOAI_PHASH_THRESHOLD` (domyślnie 4). Indeks pHash w pamięci nie porównuje każdego zdjęcia z całą bazą, więc działa także przy setkach tysięcy zdjęć. Jeśli nowsza kopia jest lepsza (więcej pikseli, data EXIF, większy plik), a starsza nie przeszła jeszcze odsiewu, role się zamieniają.
 
 ## API
 
 | Metoda | Ścieżka | Opis |
 |---|---|---|
-| POST | `/api/archives` | dodaj ścieżki ZIP do kolejki (zwraca `queued` i `rejected` z powodem) |
-| GET | `/api/archives?status=` | lista archiwów z postępem |
-| GET | `/api/archives/{id}` | szczegóły + liczba zdjęć wg statusu |
-| POST | `/api/archives/{id}/retry` | ponów archiwum `FAILED` |
-| GET | `/api/photos?status=&archive_id=&limit=&offset=` | lista zdjęć |
-| GET | `/api/photos/{id}` | zdjęcie + jego duplikaty |
-| GET | `/api/stats` | stan bazy i workera |
+| GET | `/api/browse?path=&recursive=` | katalogi i ZIP-y w lokalizacji (bez `path`: katalogi startowe) |
+| POST | `/api/archives` | dodaj ZIP-y do kolejki (`queued`, `rejected` z powodem) |
+| GET | `/api/archives` | kolejka z postępem |
+| GET | `/api/archives/{id}` | szczegóły archiwum, liczba zdjęć wg statusu |
+| POST | `/api/archives/{id}/retry` | ponów archiwum zakończone błędem |
+| DELETE | `/api/archives/{id}` | usuń z kolejki archiwum, które jeszcze czeka |
+| GET | `/api/pipeline` | stan etapów: kolejki, szybkość, bieżący plik, błędy AI, folder wyników |
+| POST | `/api/pipeline/pause`, `/resume` | wstrzymanie i wznowienie (stan przetrwa restart) |
+| POST | `/api/pipeline/retry-failed-triage` | ponów pliki, dla których model zwracał błędny JSON |
+| POST | `/api/pipeline/organize` | utwórz `Posortowane/` |
+| POST | `/api/pipeline/recluster` | pogrupuj twarze od nowa |
+| GET | `/api/review?filter=`, `/counts`, `/ids` | poczekalnia (`all`, `SCREENSHOT_CHAT`, `DOCUMENT_NOTE`, `MEME_OTHER`, `DUPLICATE`, `UNREADABLE`) |
+| POST | `/api/review/keep` | zachowaj wskazane pliki |
+| POST | `/api/review/delete` | usuń trwale (`{"ids": [...], "confirm": true}`) |
+| GET | `/api/photos?status=&archive_id=&person_id=&sort=` | lista zdjęć |
+| GET | `/api/photos/{id}`, `/thumbnail?size=320\|1280` | szczegóły (twarze, duplikaty) i podgląd |
+| GET | `/api/duplicate-groups` | grupy duplikatów |
+| GET / PATCH | `/api/persons`, `/api/persons/{id}` | osoby i zmiana nazwy |
+| GET | `/api/stats` | liczniki |
 | GET | `/api/health` | healthcheck (bez tokenu) |
 
-## Konfiguracja (zmienne środowiskowe)
+## Pozostała konfiguracja
 
 | Zmienna | Domyślnie |
 |---|---|
-| `PHOTOAI_DATA_DIR` | `backend/data` |
-| `PHOTOAI_DATABASE_URL` | `sqlite:///<data>/photo_ai.db` |
+| `PHOTOAI_DATA_DIR` | `backend/data`, w Dockerze `/data` |
+| `PHOTOAI_DATABASE_URL` | `postgresql+psycopg://photoai:photoai@127.0.0.1:5433/photoai` |
+| `PHOTOAI_BROWSE_ROOTS` | katalog domowy (kilka: rozdziel `:` na Linuksie, `;` na Windows) |
+| `PHOTOAI_OUTPUT_DIR` | brak, czyli folder `PhotoAI/` obok każdego ZIP-a |
+| `PHOTOAI_HELPER_DIR_NAME` | `PhotoAI` |
 | `PHOTOAI_PHASH_THRESHOLD` | `4` |
 | `PHOTOAI_ANALYSIS_THREADS` | `min(8, liczba CPU)` |
-| `PHOTOAI_MAX_ARCHIVE_BYTES` | 100 GiB (ochrona przed zip-bombą) |
+| `PHOTOAI_MAX_ARCHIVE_BYTES` | 100 GiB |
+| `PHOTOAI_FACE_CLUSTER_EPS`, `PHOTOAI_PERSON_MIN_PHOTOS` | `0.5`, `2` |
+| `PHOTOAI_AI_RETRIES`, `PHOTOAI_AI_OFFLINE_COOLDOWN` | `4`, `30` s |
 | `PHOTOAI_API_TOKEN` | generowany do `<data>/api_token` |
 
-Schemat bazy: nowe kolumny są dodawane automatycznie przy starcie (migracja addytywna w `db.py`). Przy zmianie typów lub usuwaniu kolumn trzeba będzie przejść na Alembic.
+Schemat bazy: brakujące kolumny są dodawane automatycznie przy starcie. Przy zmianie typów lub usuwaniu kolumn trzeba będzie przejść na Alembic.
+
+## Struktura
+
+```
+photo-ai/
+├── backend/app/
+│   ├── config.py        ustawienia, adresy modeli AI, wczytywanie .env
+│   ├── models.py        tabele: archives, photos, persons, faces, app_state
+│   ├── api/             endpointy REST
+│   ├── services/        rozpakowanie, hashe/EXIF, duplikaty, VLM, twarze, układ folderów
+│   └── worker/          etapy w tle: ingest → triage → analysis
+├── frontend/src/        React + Vite + Tailwind: App.tsx, views/{Extract,Cleanup,Organize}.tsx
+├── Dockerfile
+└── docker-compose.yml
+```
