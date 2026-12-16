@@ -9,11 +9,10 @@ from __future__ import annotations
 import asyncio
 import logging
 import shutil
-import threading
 from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 
 from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session, sessionmaker
@@ -23,63 +22,40 @@ from ..models import Archive, ArchiveStatus, Photo, PhotoStatus, utcnow
 from ..services.dedup import Deduplicator, DuplicateIndex
 from ..services.extractor import ArchiveError, extract_images
 from ..services.imaging import analyze_file
+from .base import BackgroundStage, StageStopped
+
+if TYPE_CHECKING:
+    from .pipeline import Pipeline
 
 log = logging.getLogger(__name__)
 
 
-class _Interrupted(Exception):
-    pass
+class IngestWorker(BackgroundStage):
+    """Etap 1: archiwa po kolei, pliki w archiwum równolegle."""
 
+    name = "ingest"
 
-class IngestWorker:
-    def __init__(self, settings: Settings, session_factory: sessionmaker[Session]):
-        self.settings = settings
-        self.session_factory = session_factory
+    def __init__(self, settings: Settings, session_factory: sessionmaker[Session], pipeline: "Pipeline"):
+        super().__init__(settings, session_factory, pipeline)
         self.current_archive_id: Optional[int] = None
-        self._wake: Optional[asyncio.Event] = None
-        self._loop: Optional[asyncio.AbstractEventLoop] = None
-        self._task: Optional[asyncio.Task] = None
-        self._stop = threading.Event()
         self._dedup: Optional[Deduplicator] = None
 
-    # --- cykl życia ----------------------------------------------------------
-    @property
-    def running(self) -> bool:
-        return self._task is not None and not self._task.done()
-
-    async def start(self) -> None:
-        self._loop = asyncio.get_running_loop()
-        self._wake = asyncio.Event()
-        self._stop.clear()
+    async def on_start(self) -> None:
         await asyncio.to_thread(self._recover)
-        self._task = asyncio.create_task(self._run(), name="ingest-worker")
 
-    async def stop(self) -> None:
-        self._stop.set()
-        self.notify()
-        if self._task:
-            await self._task
-
-    def notify(self) -> None:
-        """Budzi workera; bezpieczne do wywołania z dowolnego wątku."""
-        if self._loop and self._wake and not self._loop.is_closed():
-            self._loop.call_soon_threadsafe(self._wake.set)
-
-    async def _run(self) -> None:
-        assert self._wake is not None
-        while not self._stop.is_set():
-            self._wake.clear()  # przed sprawdzeniem kolejki – żeby nie zgubić notify()
-            archive_id = await asyncio.to_thread(self._claim_next)
-            if archive_id is None:
-                await self._wake.wait()
-                continue
-            self.current_archive_id = archive_id
-            try:
-                await asyncio.to_thread(self._process_archive, archive_id)
-            except Exception:  # nie pozwól, by jeden błąd zabił workera
-                log.exception("Nieoczekiwany błąd przy archiwum %s", archive_id)
-            finally:
-                self.current_archive_id = None
+    async def step(self) -> bool:
+        archive_id = await asyncio.to_thread(self._claim_next)
+        if archive_id is None:
+            return False
+        self.current_archive_id = archive_id
+        try:
+            await asyncio.to_thread(self._process_archive, archive_id)
+        finally:
+            self.current_archive_id = None
+            self.current = None
+        # nowe zdjęcia NEW -> obudź triage
+        self.pipeline.notify("triage")
+        return True
 
     # --- operacje na bazie (wątek roboczy) -----------------------------------
     def _recover(self) -> None:
@@ -162,7 +138,7 @@ class IngestWorker:
                         ", ".join(f"{ext}×{n}" for ext, n in result.skipped_extensions.items()),
                     )
                 self._ingest_files(s, archive, result.files)
-            except _Interrupted:
+            except StageStopped:
                 s.rollback()
                 log.info("Archiwum %s przerwane – wróci do kolejki przy następnym starcie", archive_id)
                 return
@@ -189,8 +165,8 @@ class IngestWorker:
         try:
             # pool.map zachowuje kolejność -> deterministyczne decyzje o duplikatach
             for ef, info in zip(files, pool.map(lambda f: analyze_file(f.path), files)):
-                if self._stop.is_set():
-                    raise _Interrupted()
+                self.checkpoint()  # pauza / zatrzymanie między plikami
+                self.current = Path(ef.path_in_archive).name
                 photo = Photo(
                     archive_id=archive.id,
                     path_in_archive=ef.path_in_archive,

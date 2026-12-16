@@ -1,11 +1,11 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from .models import ArchiveStatus, DuplicateKind, PhotoStatus
+from .models import ArchiveStatus, Category, DuplicateKind, PhotoStatus
 
 
 class ArchiveCreate(BaseModel):
@@ -72,12 +72,42 @@ class PhotoOut(BaseModel):
     camera_make: Optional[str]
     camera_model: Optional[str]
     error: Optional[str]
+    # Etap 2
+    category: Optional[Category]
+    category_confidence: Optional[float]
+    category_reason: Optional[str]
+    triaged_at: Optional[datetime]
+    triage_attempts: int
+    ai_error: Optional[str]
+    # Etap 3
+    scene: Optional[str]
+    scene_description: Optional[str]
+    location_name: Optional[str]
+    faces_count: Optional[int]
+    analyzed_at: Optional[datetime]
+    # Poczekalnia / segregacja
+    kept_by_user: bool
+    deleted_at: Optional[datetime]
+    sorted_path: Optional[str]
     created_at: datetime
     updated_at: datetime
 
 
+class FaceOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    person_id: Optional[int]
+    x1: float
+    y1: float
+    x2: float
+    y2: float
+    det_score: float
+
+
 class PhotoDetail(PhotoOut):
     duplicates: list[PhotoOut]
+    faces: list[FaceOut]
 
 
 class PhotoPage(BaseModel):
@@ -87,15 +117,132 @@ class PhotoPage(BaseModel):
     items: list[PhotoOut]
 
 
-class WorkerState(BaseModel):
-    running: bool
-    current_archive_id: Optional[int]
-
-
 class StatsOut(BaseModel):
     archives_by_status: dict[ArchiveStatus, int]
     photos_total: int
     photos_by_status: dict[PhotoStatus, int]
     duplicates_by_kind: dict[DuplicateKind, int]
+    categories: dict[Category, int]     # wynik triage (wszystkie sklasyfikowane, także później usunięte)
+    unreadable: int                     # NEW z błędem odczytu – nie trafią do AI
+    triage_failed: int                  # model kilka razy zwrócił niepoprawny JSON
+    persons: int
+    faces: int
     skipped_extensions: dict[str, int]  # suma ze wszystkich archiwów
-    worker: WorkerState
+
+
+class StageOut(BaseModel):
+    name: Literal["ingest", "triage", "analysis"]
+    enabled: bool
+    running: bool
+    current: Optional[str]          # aktualnie przetwarzany plik
+    queue: int                      # ile czeka (archiwa dla Etapu 1, zdjęcia dla 2 i 3)
+    done_last_5_min: int
+    per_minute: float
+    last_error: Optional[str]
+    offline_until: Optional[datetime]  # UTC; serwer AI niedostępny – etap czeka
+
+
+class IngestProgress(BaseModel):
+    archive_id: int
+    name: str
+    processed: int
+    total: int
+
+
+class AIEndpointOut(BaseModel):
+    base_url: str
+    model: str
+    json_schema: bool
+
+
+class FacesState(BaseModel):
+    enabled: bool
+    available: bool
+    reason: Optional[str]
+
+
+class PipelineOut(BaseModel):
+    paused: bool
+    stages: list[StageOut]
+    ingest_progress: Optional[IngestProgress]
+    triage_ai: AIEndpointOut
+    analysis_ai: AIEndpointOut
+    faces: FacesState
+    sorted_dir: str
+
+
+class OrganizeOut(BaseModel):
+    sorted_new: int
+    already_sorted: int
+    missing_files: int
+    persons: int
+    person_links: int
+    hardlinks: bool
+    sorted_dir: str
+
+
+class ClusterOut(BaseModel):
+    faces: int
+    persons: int
+    unassigned: int
+
+
+class PersonOut(BaseModel):
+    id: int
+    name: Optional[str]
+    folder_name: str
+    faces: int
+    photos: int
+    sample_photo_ids: list[int]
+
+
+class PersonUpdate(BaseModel):
+    name: Optional[str] = Field(default=None, max_length=80)
+
+
+ReviewFilter = Literal["all", "SCREENSHOT_CHAT", "DOCUMENT_NOTE", "MEME_OTHER", "DUPLICATE", "UNREADABLE"]
+
+
+class ReviewIds(BaseModel):
+    ids: list[int] = Field(min_length=1, max_length=20000)
+
+
+class ReviewDelete(ReviewIds):
+    confirm: Literal[True] = Field(description="Musi być true – usunięcie plików jest nieodwracalne")
+
+
+class ReviewFailure(BaseModel):
+    id: int
+    reason: str
+
+
+class ReviewResult(BaseModel):
+    changed: int
+    skipped: int  # zdjęcia w innym statusie niż dozwolony (np. już zachowane)
+    failed: list[ReviewFailure]
+
+
+class DuplicateGroup(BaseModel):
+    original: PhotoOut
+    duplicates: list[PhotoOut]
+
+
+class DuplicateGroupPage(BaseModel):
+    total: int
+    limit: int
+    offset: int
+    items: list[DuplicateGroup]
+
+
+class ImportCandidate(BaseModel):
+    path: str
+    name: str  # ścieżka względem katalogu importu
+    size: int
+    modified_at: datetime
+    archive_id: Optional[int]
+    archive_status: Optional[ArchiveStatus]
+
+
+class ImportListing(BaseModel):
+    import_dirs: list[str]
+    items: list[ImportCandidate]

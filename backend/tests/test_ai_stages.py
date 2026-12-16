@@ -1,0 +1,238 @@
+"""Etapy 2 i 3 + poczekalnia + segregacja, z fałszywym serwerem VLM i fałszywym silnikiem twarzy."""
+from __future__ import annotations
+
+import time
+from dataclasses import replace
+from pathlib import Path
+
+import numpy as np
+import pytest
+from PIL import Image
+
+from app.config import AIEndpoint
+from app.services.faces import DetectedFace
+
+from .conftest import exif_with, image_bytes, make_client, make_zip, smooth_image, wait_for_archives
+from .fake_vlm import FakeVLMServer
+
+TINTS = {"green": (40, 200, 60), "red": (220, 40, 40), "blue": (40, 60, 220), "gray": (128, 128, 128)}
+
+
+def tinted(seed: int, tint: str, size=(900, 600)) -> Image.Image:
+    """Wzór z ziarna (różny pHash) + mocny kolor (decyzja fałszywego modelu)."""
+    return Image.blend(smooth_image(seed, size), Image.new("RGB", size, TINTS[tint]), 0.65)
+
+
+class FakeFaces:
+    """Silnik twarzy: zdjęcia z 'anna' w nazwie mają tę samą twarz, z 'tomek' – inną."""
+
+    available = True
+    unavailable_reason = None
+
+    def __init__(self) -> None:
+        rng = np.random.default_rng(0)
+        self.people = {}
+        for name in ("anna", "tomek"):
+            v = rng.normal(size=512).astype(np.float32)
+            self.people[name] = v / np.linalg.norm(v)
+
+    def detect(self, path: Path) -> list[DetectedFace]:
+        found = []
+        for name, emb in self.people.items():
+            if name in path.name:
+                noise = np.random.default_rng(abs(hash(path.name)) % 2**32).normal(scale=0.01, size=512)
+                e = (emb + noise).astype(np.float32)
+                found.append(DetectedFace(0.1, 0.1, 0.3, 0.4, 0.99, e / np.linalg.norm(e)))
+        return found
+
+
+def ai_settings(settings, port: int):
+    endpoint = AIEndpoint("127.0.0.1", port, "fake-model", concurrency=2)
+    return replace(
+        settings,
+        triage_enabled=True,
+        analysis_enabled=True,
+        faces_enabled=True,
+        triage=endpoint,
+        analysis=replace(endpoint, model="fake-model-big", max_side=1024, concurrency=1),
+        ai_retries=3,
+        ai_retry_base_delay_s=0.05,
+        ai_offline_cooldown_s=0.3,
+        person_min_photos=2,
+    )
+
+
+def wait_idle(client, timeout: float = 30.0) -> dict:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        state = client.get("/api/pipeline").json()
+        queues = {s["name"]: s["queue"] for s in state["stages"]}
+        if not any(queues.values()) and not any(s["current"] for s in state["stages"]):
+            return state
+        time.sleep(0.1)
+    raise AssertionError(f"Pipeline nie skończył: {state}")
+
+
+def by_name(client) -> dict[str, dict]:
+    items = client.get("/api/photos", params={"limit": 1000}).json()["items"]
+    return {Path(p["path_in_archive"]).name: p for p in items}
+
+
+def build_zip(tmp_path: Path) -> Path:
+    chat = image_bytes(tinted(2, "red"))
+    return make_zip(
+        tmp_path / "telefon.zip",
+        {
+            "DCIM/anna_krakow.jpg": image_bytes(
+                tinted(1, "green"), exif=exif_with(date="2020:05:01 12:00:00", gps=(50.0614, 19.9366))
+            ),
+            "DCIM/anna_tomek_gory.jpg": image_bytes(tinted(5, "green"), exif=exif_with(date="2021:08:15 09:30:00")),
+            "DCIM/tomek_bez_daty.jpg": image_bytes(tinted(6, "green")),
+            "Screenshots/czat.png": chat,
+            "Screenshots/czat_kopia.png": chat,
+            "Notatki/paragon.jpg": image_bytes(tinted(3, "blue")),
+            "Inne/zagadka.jpg": image_bytes(tinted(4, "gray")),
+        },
+    )
+
+
+def test_full_ai_pipeline(settings, tmp_path):
+    with FakeVLMServer() as vlm:
+        vlm.state.fail_next = 2  # chwilowe zerwanie LAN – klient ponawia
+        cfg = ai_settings(settings, vlm.port)
+        with make_client(cfg, face_engine=FakeFaces()) as c:
+            aid = c.post("/api/archives", json={"paths": [str(build_zip(tmp_path))]}).json()["queued"][0]["id"]
+            wait_for_archives(c, [aid])
+            wait_idle(c)
+            p = by_name(c)
+
+            # --- Etap 2 ---
+            assert p["czat.png"]["status"] == "TRASH_CANDIDATE" and p["czat.png"]["category"] == "SCREENSHOT_CHAT"
+            assert p["czat_kopia.png"]["status"] == "DUPLICATE"
+            assert p["paragon.jpg"]["category"] == "DOCUMENT_NOTE"
+            assert p["zagadka.jpg"]["status"] == "NEW" and p["zagadka.jpg"]["triage_attempts"] == 3
+            assert c.get("/api/stats").json()["triage_failed"] == 1
+            triage_calls = [r for r in vlm.state.requests if r["model"] == "fake-model"]
+            assert triage_calls[0]["response_format"]["type"] == "json_schema"
+            assert all(max(size) == 768 for model, size in vlm.state.image_sizes if model == "fake-model")
+            assert all(max(size) <= 1024 for model, size in vlm.state.image_sizes if model == "fake-model-big")
+
+            # --- Etap 3 ---
+            krakow = p["anna_krakow.jpg"]
+            assert krakow["status"] == "ANALYZED" and krakow["location_name"] == "krakow"
+            assert krakow["scene"] is None  # GPS -> bez pytania VLM
+            gory = p["anna_tomek_gory.jpg"]
+            assert gory["location_name"] == "gory" and gory["scene_description"] == "szczyty w chmurach"
+            assert gory["faces_count"] == 2
+            persons = c.get("/api/persons").json()
+            assert sorted(x["photos"] for x in persons) == [2, 2]
+            anna = next(x for x in persons if gory["id"] in x["sample_photo_ids"] and krakow["id"] in x["sample_photo_ids"])
+            assert c.get("/api/photos", params={"person_id": anna["id"]}).json()["total"] == 2
+
+            # --- Poczekalnia ---
+            counts = c.get("/api/review/counts").json()
+            assert counts == {"all": 3, "SCREENSHOT_CHAT": 1, "DOCUMENT_NOTE": 1, "MEME_OTHER": 0, "DUPLICATE": 1, "UNREADABLE": 0}
+            assert sorted(c.get("/api/review/ids", params={"filter": "all"}).json()["ids"]) == sorted(
+                [p["czat.png"]["id"], p["czat_kopia.png"]["id"], p["paragon.jpg"]["id"]]
+            )
+
+            kept = c.post("/api/review/keep", json={"ids": [p["czat.png"]["id"], krakow["id"]]}).json()
+            assert kept == {"changed": 1, "skipped": 1, "failed": []}  # krakow nie jest w poczekalni
+            wait_idle(c)
+            czat = c.get(f"/api/photos/{p['czat.png']['id']}").json()
+            assert czat["status"] == "ANALYZED" and czat["kept_by_user"] is True
+
+            assert c.post("/api/review/delete", json={"ids": [p["paragon.jpg"]["id"]]}).status_code == 422  # brak confirm
+            paragon_file = Path(p["paragon.jpg"]["current_path"])
+            assert paragon_file.is_file()
+            r = c.post(
+                "/api/review/delete",
+                json={"ids": [p["paragon.jpg"]["id"], p["czat_kopia.png"]["id"], krakow["id"]], "confirm": True},
+            ).json()
+            assert r["changed"] == 2 and r["skipped"] == 1  # zdjęcia ANALYZED nie da się usunąć
+            assert not paragon_file.exists()
+            assert Path(krakow["current_path"]).is_file()
+            assert c.get(f"/api/photos/{p['paragon.jpg']['id']}").json()["status"] == "DELETED"
+
+            # --- Segregacja ---
+            out = c.post("/api/pipeline/organize").json()
+            assert out["sorted_new"] == 4 and out["persons"] == 2
+            root = cfg.sorted_dir
+            assert (root / "2020" / "05" / "krakow" / "anna_krakow.jpg").is_file()
+            assert (root / "2021" / "08" / "gory" / "anna_tomek_gory.jpg").is_file()
+            # zdjęcia bez daty EXIF -> data wpisu w ZIP; bez niej -> Bez_daty
+            assert len(list((root / "Osoby").glob("*/*.jpg"))) == 4
+            assert c.post("/api/pipeline/organize").json()["already_sorted"] == 4
+
+            # --- Ponowna próba dla zdjęć z niepoprawnym JSON-em ---
+            assert c.post("/api/pipeline/retry-failed-triage").json() == {"requeued": 1}
+
+
+def test_ai_offline_then_recovers(settings, tmp_path):
+    with FakeVLMServer() as vlm:
+        vlm.state.fail_next = 10**6  # serwer AI "wyłączony"
+        cfg = replace(ai_settings(settings, vlm.port), analysis_enabled=False)
+        zp = make_zip(tmp_path / "a.zip", {"x.jpg": image_bytes(tinted(1, "green"))})
+        with make_client(cfg) as c:
+            wait_for_archives(c, [c.post("/api/archives", json={"paths": [str(zp)]}).json()["queued"][0]["id"]])
+            deadline = time.monotonic() + 10
+            while True:
+                triage = next(s for s in c.get("/api/pipeline").json()["stages"] if s["name"] == "triage")
+                if triage["offline_until"]:
+                    break
+                assert time.monotonic() < deadline
+                time.sleep(0.05)
+            assert "nie odpowiada" in triage["last_error"]
+            assert by_name(c)["x.jpg"]["status"] == "NEW"  # nic nie zostało oznaczone na ślepo
+
+            vlm.state.fail_next = 0  # LAN wraca
+            deadline = time.monotonic() + 10
+            while by_name(c)["x.jpg"]["status"] != "PHOTO":
+                assert time.monotonic() < deadline
+                time.sleep(0.05)
+
+
+def test_pause_persists_and_resume(settings, tmp_path):
+    zp = make_zip(tmp_path / "a.zip", {"x.jpg": image_bytes(smooth_image(1))})
+    with make_client(settings) as c:
+        assert c.post("/api/pipeline/pause").status_code == 204
+        aid = c.post("/api/archives", json={"paths": [str(zp)]}).json()["queued"][0]["id"]
+        time.sleep(0.5)
+        assert c.get(f"/api/archives/{aid}").json()["status"] == "PENDING"
+    with make_client(settings) as c:  # restart – pauza nadal obowiązuje
+        assert c.get("/api/pipeline").json()["paused"] is True
+        c.post("/api/pipeline/resume")
+        (a,) = wait_for_archives(c, [aid])
+        assert a["status"] == "DONE"
+
+
+def test_unreadable_files_in_review(client, tmp_path):
+    zp = make_zip(tmp_path / "a.zip", {"zepsute.jpg": b"\xff\xd8\xff nie obraz"})
+    wait_for_archives(client, [client.post("/api/archives", json={"paths": [str(zp)]}).json()["queued"][0]["id"]])
+    page = client.get("/api/review", params={"filter": "UNREADABLE"}).json()
+    assert page["total"] == 1
+    pid = page["items"][0]["id"]
+    assert client.post("/api/review/keep", json={"ids": [pid]}).json()["changed"] == 0
+    assert client.post("/api/review/delete", json={"ids": [pid], "confirm": True}).json()["changed"] == 1
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ('{"a": 1}', {"a": 1}),
+        ('<think>hmm {"x": 0}</think>\n{"a": 1}', {"a": 1}),
+        ('Oto wynik:\n```json\n{"a": 1}\n```', {"a": 1}),
+    ],
+)
+def test_extract_json(text, expected):
+    from app.services.vlm import extract_json
+
+    assert extract_json(text) == expected
+
+
+def test_safe_folder_name():
+    from app.services.scene import safe_folder_name
+
+    assert safe_folder_name("Łódź Kaliska") == "lodz_kaliska"
+    assert safe_folder_name("../../etc") == "etc"
+    assert safe_folder_name("???") == "inne"

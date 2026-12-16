@@ -8,7 +8,8 @@ from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import APIKeyHeader
 from sqlalchemy.orm import Session
 
-from ..worker.ingest import IngestWorker
+from ..config import Settings
+from ..worker.pipeline import Pipeline
 
 API_TOKEN_HEADER = "X-API-Token"
 
@@ -32,5 +33,9 @@ def get_session(request: Request) -> Iterator[Session]:
         yield session
 
 
-def get_worker(request: Request) -> IngestWorker:
-    return request.app.state.worker
+def get_pipeline(request: Request) -> Pipeline:
+    return request.app.state.pipeline
+
+
+def get_settings(request: Request) -> Settings:
+    return request.app.state.settings

@@ -94,13 +94,14 @@ def test_full_pipeline(client: TestClient, tmp_path: Path, settings):
     assert stats["duplicates_by_kind"] == {"EXACT": 1, "NEAR": 3}
     assert stats["archives_by_status"]["DONE"] == 2
     assert stats["skipped_extensions"] == {".txt": 1}
-    assert stats["worker"]["running"] is True
+    pipeline = client.get("/api/pipeline").json()
+    assert {s["name"]: s["running"] for s in pipeline["stages"]}["ingest"] is True
 
     filtered = client.get("/api/photos", params={"status": "DUPLICATE", "archive_id": a1}).json()
     assert filtered["total"] == 3
 
     # --- reset archiwum 2 przywraca A jako oryginał --------------------------
-    worker = client.app.state.worker
+    worker = client.app.state.pipeline.ingest
     with client.app.state.session_factory() as s:
         worker._reset_archive(s, s.get(Archive, a2))
         photos = {Path(x.path_in_archive).name: x for x in s.scalars(select(Photo))}

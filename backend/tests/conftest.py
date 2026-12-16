@@ -70,15 +70,19 @@ def settings(tmp_path: Path) -> Settings:
         phash_threshold=4,
         analysis_threads=2,
         api_token=TEST_TOKEN,
+        # Etapy AI włączają tylko testy, które podstawiają fałszywy serwer VLM.
+        triage_enabled=False,
+        analysis_enabled=False,
+        faces_enabled=False,
     )
 
 
 TEST_TOKEN = "test-token"
 
 
-def make_client(settings: Settings, token: str | None = TEST_TOKEN) -> TestClient:
+def make_client(settings: Settings, token: str | None = TEST_TOKEN, **pipeline_overrides) -> TestClient:
     headers = {"X-API-Token": token} if token else {}
-    return TestClient(create_app(settings), headers=headers)
+    return TestClient(create_app(settings, **pipeline_overrides), headers=headers)
 
 
 @pytest.fixture

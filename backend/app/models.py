@@ -5,7 +5,7 @@ import enum
 from datetime import datetime, timezone
 from typing import Optional
 
-from sqlalchemy import JSON, Enum, Float, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import JSON, Enum, Float, ForeignKey, Index, Integer, LargeBinary, String, Text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -25,12 +25,30 @@ class ArchiveStatus(str, enum.Enum):
 
 
 class PhotoStatus(str, enum.Enum):
-    NEW = "NEW"                        # unikalne, czeka na kolejne etapy
+    """Cykl życia pliku.
+
+    Etap 1: NEW | DUPLICATE
+    Etap 2: NEW -> PHOTO | TRASH_CANDIDATE
+    Poczekalnia: TRASH_CANDIDATE | DUPLICATE -> KEPT (do Etapu 3) | DELETED (plik skasowany)
+    Etap 3: PHOTO | KEPT -> ANALYZED (gotowe do segregacji)
+    """
+
+    NEW = "NEW"                        # unikalne, czeka na triage (Etap 2)
     DUPLICATE = "DUPLICATE"            # odłożone na bok (dokładny lub wizualny duplikat)
-    TRASH_CANDIDATE = "TRASH_CANDIDATE"
-    PHOTO_ANALYZED = "PHOTO_ANALYZED"
-    DELETED = "DELETED"
-    KEPT = "KEPT"
+    TRASH_CANDIDATE = "TRASH_CANDIDATE"  # VLM: zrzut czatu / dokument / mem – czeka na decyzję
+    PHOTO = "PHOTO"                    # VLM: prawdziwe zdjęcie – czeka na Etap 3
+    ANALYZED = "ANALYZED"              # po Etapie 3 (twarze, sceneria)
+    KEPT = "KEPT"                      # uratowane przez użytkownika – czeka na Etap 3
+    DELETED = "DELETED"                # plik skasowany z dysku na prośbę użytkownika
+
+
+class Category(str, enum.Enum):
+    """Wynik klasyfikacji szybkiego modelu VLM (Etap 2)."""
+
+    PHOTO = "PHOTO"
+    SCREENSHOT_CHAT = "SCREENSHOT_CHAT"
+    DOCUMENT_NOTE = "DOCUMENT_NOTE"
+    MEME_OTHER = "MEME_OTHER"
 
 
 class DuplicateKind(str, enum.Enum):
@@ -39,7 +57,7 @@ class DuplicateKind(str, enum.Enum):
 
 
 def _enum(cls: type[enum.Enum]) -> Enum:
-    # native_enum=False -> VARCHAR + CHECK; czytelne wartości w SQLite.
+    # native_enum=False -> zwykły VARCHAR (bez CHECK), więc nowe wartości nie wymagają migracji.
     return Enum(cls, native_enum=False, length=20, validate_strings=True)
 
 
@@ -100,14 +118,78 @@ class Photo(Base):
 
     error: Mapped[Optional[str]] = mapped_column(Text)  # np. nieobsługiwany/uszkodzony obraz
 
-    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    # Etap 2: triage (szybki VLM)
+    category: Mapped[Optional[Category]] = mapped_column(_enum(Category), index=True)
+    category_confidence: Mapped[Optional[float]] = mapped_column(Float)
+    category_reason: Mapped[Optional[str]] = mapped_column(Text)
+    triaged_at: Mapped[Optional[datetime]] = mapped_column(index=True)
+    triage_attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    ai_error: Mapped[Optional[str]] = mapped_column(Text)  # ostatni błąd Etapu 2/3
+
+    # Etap 3: analiza
+    scene: Mapped[Optional[str]]           # sceneria wg VLM (tylko gdy brak GPS)
+    scene_description: Mapped[Optional[str]] = mapped_column(Text)
+    location_name: Mapped[Optional[str]]   # nazwa folderu: miejscowość z GPS albo sceneria
+    faces_count: Mapped[Optional[int]]
+    analyzed_at: Mapped[Optional[datetime]] = mapped_column(index=True)
+
+    # Poczekalnia i segregacja
+    kept_by_user: Mapped[bool] = mapped_column(default=False, server_default="0")
+    deleted_at: Mapped[Optional[datetime]]
+    sorted_path: Mapped[Optional[str]]     # plik w Posortowane/Rok/Miesiac/Folder/
+
+    created_at: Mapped[datetime] = mapped_column(default=utcnow, index=True)
     updated_at: Mapped[datetime] = mapped_column(default=utcnow, onupdate=utcnow)
 
     archive: Mapped[Archive] = relationship(back_populates="photos")
     duplicate_of: Mapped[Optional["Photo"]] = relationship(remote_side=[id])
+    faces: Mapped[list["Face"]] = relationship(back_populates="photo", cascade="all, delete-orphan")
 
     __table_args__ = (Index("ix_photos_archive_path", "archive_id", "path_in_archive"),)
 
     @property
     def pixels(self) -> int:
         return (self.width or 0) * (self.height or 0)
+
+
+class Person(Base):
+    """Osoba = klaster twarzy (DBSCAN). ID są stabilne między kolejnymi klasteryzacjami."""
+
+    __tablename__ = "persons"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[Optional[str]]  # opcjonalna nazwa nadana przez użytkownika
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+    faces: Mapped[list["Face"]] = relationship(back_populates="person")
+
+    @property
+    def folder_name(self) -> str:
+        return f"Osoba_{self.id}"
+
+
+class Face(Base):
+    __tablename__ = "faces"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    photo_id: Mapped[int] = mapped_column(ForeignKey("photos.id", ondelete="CASCADE"), index=True)
+    person_id: Mapped[Optional[int]] = mapped_column(ForeignKey("persons.id", ondelete="SET NULL"), index=True)
+    # Ramka względna (0..1) – niezależna od rozdzielczości podglądu
+    x1: Mapped[float]
+    y1: Mapped[float]
+    x2: Mapped[float]
+    y2: Mapped[float]
+    det_score: Mapped[float]
+    embedding: Mapped[bytes] = mapped_column(LargeBinary)  # float32[512], znormalizowany (ArcFace)
+
+    photo: Mapped[Photo] = relationship(back_populates="faces")
+    person: Mapped[Optional[Person]] = relationship(back_populates="faces")
+
+
+class AppState(Base):
+    """Trwałe przełączniki aplikacji (np. pauza przetwarzania)."""
+
+    __tablename__ = "app_state"
+
+    key: Mapped[str] = mapped_column(String, primary_key=True)
+    value: Mapped[str] = mapped_column(String)

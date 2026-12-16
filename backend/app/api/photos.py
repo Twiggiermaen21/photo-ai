@@ -1,12 +1,21 @@
 from __future__ import annotations
 
+import logging
+from pathlib import Path
+from typing import Literal
+
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.responses import FileResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from ..models import Photo, PhotoStatus
-from ..schemas import PhotoDetail, PhotoOut, PhotoPage
-from .deps import get_session
+from ..config import Settings
+from ..models import Face, Photo, PhotoStatus
+from ..schemas import FaceOut, PhotoDetail, PhotoOut, PhotoPage
+from ..services.thumbnails import THUMBNAIL_SIZES, ensure_thumbnail, thumbnail_path
+from .deps import get_session, get_settings
+
+log = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/photos", tags=["photos"])
 
@@ -15,6 +24,8 @@ router = APIRouter(prefix="/photos", tags=["photos"])
 def list_photos(
     status_filter: PhotoStatus | None = Query(None, alias="status"),
     archive_id: int | None = None,
+    person_id: int | None = Query(None, description="Tylko zdjęcia z tą osobą"),
+    sort: Literal["added", "taken"] = Query("added", description="added = kolejność importu, taken = data EXIF"),
     limit: int = Query(100, ge=1, le=1000),
     offset: int = Query(0, ge=0),
     session: Session = Depends(get_session),
@@ -24,8 +35,11 @@ def list_photos(
         conditions.append(Photo.status == status_filter)
     if archive_id is not None:
         conditions.append(Photo.archive_id == archive_id)
+    if person_id is not None:
+        conditions.append(Photo.id.in_(select(Face.photo_id).where(Face.person_id == person_id)))
     total = session.scalar(select(func.count()).select_from(Photo).where(*conditions)) or 0
-    items = session.scalars(select(Photo).where(*conditions).order_by(Photo.id).limit(limit).offset(offset)).all()
+    order = (Photo.id,) if sort == "added" else (Photo.taken_at.is_(None), Photo.taken_at, Photo.id)
+    items = session.scalars(select(Photo).where(*conditions).order_by(*order).limit(limit).offset(offset)).all()
     return PhotoPage(total=total, limit=limit, offset=offset, items=[PhotoOut.model_validate(p) for p in items])
 
 
@@ -38,4 +52,32 @@ def get_photo(photo_id: int, session: Session = Depends(get_session)) -> PhotoDe
     return PhotoDetail(
         **PhotoOut.model_validate(photo).model_dump(),
         duplicates=[PhotoOut.model_validate(d) for d in duplicates],
+        faces=[FaceOut.model_validate(f) for f in photo.faces],
     )
+
+
+@router.get(
+    "/{photo_id}/thumbnail",
+    response_class=FileResponse,
+    responses={200: {"content": {"image/jpeg": {}}, "description": "Podgląd JPEG"}},
+)
+def get_thumbnail(
+    photo_id: int,
+    size: int = Query(THUMBNAIL_SIZES[0], description=f"Jeden z {THUMBNAIL_SIZES}"),
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+) -> FileResponse:
+    if size not in THUMBNAIL_SIZES:
+        raise HTTPException(422, f"Dozwolone rozmiary: {THUMBNAIL_SIZES}")
+    photo = session.get(Photo, photo_id)
+    if photo is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Zdjęcie nie istnieje")
+    source = Path(photo.current_path)
+    if not source.is_file():
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Pliku zdjęcia nie ma już na dysku")
+    try:
+        path = ensure_thumbnail(source, thumbnail_path(settings.thumbnails_dir, photo.sha256, size), size)
+    except Exception as exc:
+        log.info("Brak podglądu dla zdjęcia %s: %s", photo_id, exc)
+        raise HTTPException(422, "Tego pliku nie da się wyświetlić") from exc
+    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})

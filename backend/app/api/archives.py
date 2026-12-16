@@ -7,18 +7,23 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from ..config import Settings
 from ..models import Archive, ArchiveStatus, Photo, PhotoStatus
 from ..schemas import ArchiveCreate, ArchiveDetail, ArchiveOut, EnqueueResult, RejectedPath
-from ..worker.ingest import IngestWorker
-from .deps import get_session, get_worker
+from ..worker.pipeline import Pipeline
+from .deps import get_pipeline, get_session, get_settings
+from .imports import is_within_import_dirs
 
 router = APIRouter(prefix="/archives", tags=["archives"])
 
 
-def _validate_zip(raw: str) -> tuple[Path | None, str | None]:
+def _validate_zip(raw: str, settings: Settings) -> tuple[Path | None, str | None]:
     path = Path(raw).expanduser()
     if not path.is_absolute():
         return None, "Ścieżka musi być absolutna"
+    # Przed sprawdzeniem istnienia – nie zdradzamy, czy plik spoza katalogów importu istnieje.
+    if not is_within_import_dirs(path.resolve(), settings):
+        return None, "Ścieżka jest poza katalogami importu (PHOTOAI_IMPORT_DIRS)"
     try:
         path = path.resolve(strict=True)
     except (OSError, RuntimeError):
@@ -34,14 +39,15 @@ def _validate_zip(raw: str) -> tuple[Path | None, str | None]:
 def enqueue_archives(
     body: ArchiveCreate,
     session: Session = Depends(get_session),
-    worker: IngestWorker = Depends(get_worker),
+    pipeline: Pipeline = Depends(get_pipeline),
+    settings: Settings = Depends(get_settings),
 ) -> EnqueueResult:
     """Dodaje archiwa ZIP do kolejki przetwarzania."""
     queued: list[Archive] = []
     rejected: list[RejectedPath] = []
     seen: set[str] = set()
     for raw in body.paths:
-        path, reason = _validate_zip(raw)
+        path, reason = _validate_zip(raw, settings)
         if path is None:
             rejected.append(RejectedPath(path=raw, reason=reason or "Błąd"))
             continue
@@ -57,7 +63,7 @@ def enqueue_archives(
         queued.append(archive)
     session.commit()
     if queued:
-        worker.notify()
+        pipeline.notify("ingest")
     return EnqueueResult(queued=[ArchiveOut.model_validate(a) for a in queued], rejected=rejected)
 
 
@@ -97,7 +103,7 @@ def get_archive(archive_id: int, session: Session = Depends(get_session)) -> Arc
 def retry_archive(
     archive_id: int,
     session: Session = Depends(get_session),
-    worker: IngestWorker = Depends(get_worker),
+    pipeline: Pipeline = Depends(get_pipeline),
 ):
     """Ponownie kolejkuje archiwum, którego przetwarzanie się nie powiodło."""
     archive = _get_or_404(session, archive_id)
@@ -106,5 +112,5 @@ def retry_archive(
     archive.status = ArchiveStatus.PENDING
     archive.error = None
     session.commit()
-    worker.notify()
+    pipeline.notify("ingest")
     return archive

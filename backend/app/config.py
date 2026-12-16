@@ -1,33 +1,102 @@
-"""Konfiguracja aplikacji (zmienne środowiskowe z prefiksem PHOTOAI_)."""
+"""Konfiguracja aplikacji.
+
+Najczęściej zmieniane wartości – adresy i modele AI w sieci LAN – są w sekcji
+"MODELE AI" poniżej. Każdą wartość można też nadpisać zmienną środowiskową
+z prefiksem PHOTOAI_ (np. w docker-compose / .env), bez edycji kodu.
+"""
 from __future__ import annotations
 
 import os
 import secrets
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 
 # Rozszerzenia traktowane jako zdjęcia. Pozostałe pliki z archiwum są pomijane
-# (liczone w Archive.files_skipped).
+# (liczone w Archive.files_skipped / skipped_extensions).
 IMAGE_EXTENSIONS = frozenset(
     {".jpg", ".jpeg", ".jpe", ".png", ".tif", ".tiff", ".webp", ".bmp", ".gif", ".heic", ".heif"}
 )
+
+# =============================================================================
+# MODELE AI (LM Studio / llama-server, API zgodne z OpenAI)
+# Nazwa modelu dokładnie jak w GET http://<host>:<port>/v1/models
+# =============================================================================
+TRIAGE_HOST = "192.168.1.50"          # Etap 2: szybki model – odsiewanie śmieci
+TRIAGE_PORT = 1234                    # LM Studio domyślnie 1234, llama-server 8080
+TRIAGE_MODEL = "qwen2.5-vl-3b-instruct"
+
+ANALYSIS_HOST = "192.168.1.50"        # Etap 3: dokładny model – rozpoznanie scenerii
+ANALYSIS_PORT = 1234
+ANALYSIS_MODEL = "qwen2.5-vl-7b-instruct"
+
+AI_API_KEY = "lm-studio"              # LM Studio / llama-server zwykle ignorują klucz
+# =============================================================================
+
+
+@dataclass(frozen=True)
+class AIEndpoint:
+    host: str
+    port: int
+    model: str
+    api_key: str = AI_API_KEY
+    scheme: str = "http"
+    timeout_s: float = 180.0          # pojedyncze żądanie (duże modele na CPU bywają wolne)
+    max_side: int = 768               # dłuższy bok obrazu wysyłanego do modelu
+    concurrency: int = 2              # równoległe żądania do tego serwera
+
+    @property
+    def base_url(self) -> str:
+        return f"{self.scheme}://{self.host}:{self.port}/v1"
 
 
 @dataclass(frozen=True)
 class Settings:
     data_dir: Path
     database_url: str
+    # --- Etap 1 ---
     # Maksymalna odległość Hamminga pHash, przy której zdjęcia uznajemy za niemal identyczne.
     phash_threshold: int = 4
     # Liczba wątków liczących hashe/EXIF równolegle w obrębie jednego archiwum.
     analysis_threads: int = 4
     # Ochrona przed "zip bombami": suma rozmiarów po rozpakowaniu.
     max_archive_uncompressed_bytes: int = 100 * 1024**3
+
+    # --- Etap 2: triage ---
+    triage_enabled: bool = True
+    triage: AIEndpoint = field(default_factory=lambda: AIEndpoint(TRIAGE_HOST, TRIAGE_PORT, TRIAGE_MODEL))
+    # Ile razy model może zwrócić niepoprawny JSON dla jednego zdjęcia, zanim je pominiemy.
+    triage_max_attempts: int = 3
+
+    # --- Etap 3: analiza ---
+    analysis_enabled: bool = True
+    analysis: AIEndpoint = field(
+        default_factory=lambda: AIEndpoint(ANALYSIS_HOST, ANALYSIS_PORT, ANALYSIS_MODEL, max_side=1024, concurrency=1)
+    )
+    faces_enabled: bool = True
+    face_model: str = "buffalo_l"
+    face_min_score: float = 0.6       # pewność detekcji twarzy
+    face_min_size_px: int = 40        # pomijamy maleńkie twarze w tle
+    face_cluster_eps: float = 0.5     # DBSCAN, odległość kosinusowa embeddingów ArcFace
+    face_cluster_min_samples: int = 2
+    person_min_photos: int = 2        # osoba dostaje folder w Posortowane/Osoby od tylu zdjęć
+
+    # --- Połączenie z AI: ponawianie przy zerwanym LAN ---
+    ai_retries: int = 4               # próby jednego żądania (z wykładniczym odstępem)
+    ai_retry_base_delay_s: float = 2.0
+    ai_offline_cooldown_s: float = 30.0  # przerwa etapu, gdy serwer AI nie odpowiada
+
+    # --- API / UI ---
     # Token wymagany w nagłówku X-API-Token. None -> wygenerowany i zapisany w data/api_token.
     api_token: Optional[str] = None
+    # Katalogi, z których wolno importować ZIP-y (pusty = dowolna ścieżka). UI listuje z nich archiwa.
+    import_dirs: tuple[Path, ...] = ()
+    # Zbudowany frontend (frontend/dist) serwowany pod "/"; None = tylko API.
+    frontend_dir: Optional[Path] = None
+    # Wynik segregacji; domyślnie <data>/Posortowane
+    sorted_dir_override: Optional[Path] = None
 
     @property
     def api_token_file(self) -> Path:
@@ -58,20 +127,80 @@ class Settings:
         """Duplikaty odłożone na bok."""
         return self.workspace_dir / "duplicates"
 
+    @property
+    def thumbnails_dir(self) -> Path:
+        """Podglądy JPEG (adresowane SHA-256, można bezpiecznie usuwać)."""
+        return self.workspace_dir / "thumbnails"
+
+    @property
+    def models_dir(self) -> Path:
+        """Modele insightface (buffalo_l pobierany przy pierwszym użyciu)."""
+        return self.data_dir / "models"
+
+    @property
+    def sorted_dir(self) -> Path:
+        return self.sorted_dir_override or self.data_dir / "Posortowane"
+
     def ensure_dirs(self) -> None:
-        for d in (self.data_dir, self.extracted_dir, self.duplicates_dir):
+        for d in (self.data_dir, self.extracted_dir, self.duplicates_dir, self.thumbnails_dir, self.models_dir):
             d.mkdir(parents=True, exist_ok=True)
+
+
+def _paths(value: str) -> tuple[Path, ...]:
+    return tuple(Path(p).expanduser().resolve() for p in value.split(os.pathsep) if p.strip())
+
+
+def _env(name: str, default):
+    raw = os.environ.get(f"PHOTOAI_{name}")
+    if raw is None or raw == "":
+        return default
+    if isinstance(default, bool):
+        return raw.strip().lower() in ("1", "true", "yes", "on", "tak")
+    return type(default)(raw)
+
+
+def _endpoint(prefix: str, base: AIEndpoint) -> AIEndpoint:
+    return AIEndpoint(
+        host=_env(f"{prefix}_HOST", base.host),
+        port=_env(f"{prefix}_PORT", base.port),
+        model=_env(f"{prefix}_MODEL", base.model),
+        api_key=_env(f"{prefix}_API_KEY", _env("AI_API_KEY", base.api_key)),
+        scheme=_env(f"{prefix}_SCHEME", base.scheme),
+        timeout_s=_env(f"{prefix}_TIMEOUT", base.timeout_s),
+        max_side=_env(f"{prefix}_MAX_SIDE", base.max_side),
+        concurrency=_env(f"{prefix}_CONCURRENCY", base.concurrency),
+    )
 
 
 def load_settings() -> Settings:
     data_dir = Path(os.environ.get("PHOTOAI_DATA_DIR", BACKEND_DIR / "data")).resolve()
+    frontend = os.environ.get("PHOTOAI_FRONTEND_DIR")
+    frontend_dir = Path(frontend).resolve() if frontend else BACKEND_DIR.parent / "frontend" / "dist"
+    sorted_dir = os.environ.get("PHOTOAI_SORTED_DIR")
+    defaults = Settings(data_dir=data_dir, database_url="")
     return Settings(
         data_dir=data_dir,
         database_url=os.environ.get("PHOTOAI_DATABASE_URL", f"sqlite:///{(data_dir / 'photo_ai.db').as_posix()}"),
-        phash_threshold=int(os.environ.get("PHOTOAI_PHASH_THRESHOLD", 4)),
-        analysis_threads=int(os.environ.get("PHOTOAI_ANALYSIS_THREADS", min(8, os.cpu_count() or 4))),
-        max_archive_uncompressed_bytes=int(
-            os.environ.get("PHOTOAI_MAX_ARCHIVE_BYTES", Settings.max_archive_uncompressed_bytes)
-        ),
+        phash_threshold=_env("PHASH_THRESHOLD", defaults.phash_threshold),
+        analysis_threads=_env("ANALYSIS_THREADS", min(8, os.cpu_count() or 4)),
+        max_archive_uncompressed_bytes=_env("MAX_ARCHIVE_BYTES", defaults.max_archive_uncompressed_bytes),
+        triage_enabled=_env("TRIAGE_ENABLED", defaults.triage_enabled),
+        triage=_endpoint("TRIAGE", defaults.triage),
+        triage_max_attempts=_env("TRIAGE_MAX_ATTEMPTS", defaults.triage_max_attempts),
+        analysis_enabled=_env("ANALYSIS_ENABLED", defaults.analysis_enabled),
+        analysis=_endpoint("ANALYSIS", defaults.analysis),
+        faces_enabled=_env("FACES_ENABLED", defaults.faces_enabled),
+        face_model=_env("FACE_MODEL", defaults.face_model),
+        face_min_score=_env("FACE_MIN_SCORE", defaults.face_min_score),
+        face_min_size_px=_env("FACE_MIN_SIZE_PX", defaults.face_min_size_px),
+        face_cluster_eps=_env("FACE_CLUSTER_EPS", defaults.face_cluster_eps),
+        face_cluster_min_samples=_env("FACE_CLUSTER_MIN_SAMPLES", defaults.face_cluster_min_samples),
+        person_min_photos=_env("PERSON_MIN_PHOTOS", defaults.person_min_photos),
+        ai_retries=_env("AI_RETRIES", defaults.ai_retries),
+        ai_retry_base_delay_s=_env("AI_RETRY_BASE_DELAY", defaults.ai_retry_base_delay_s),
+        ai_offline_cooldown_s=_env("AI_OFFLINE_COOLDOWN", defaults.ai_offline_cooldown_s),
         api_token=os.environ.get("PHOTOAI_API_TOKEN") or None,
+        import_dirs=_paths(os.environ.get("PHOTOAI_IMPORT_DIRS", "")),
+        frontend_dir=frontend_dir if (frontend_dir / "index.html").is_file() else None,
+        sorted_dir_override=Path(sorted_dir).resolve() if sorted_dir else None,
     )
