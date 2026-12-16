@@ -62,6 +62,9 @@ Aktualizacja do nowej wersji: `git pull && docker compose up -d --build`. Baza i
 Po starcie UI jest pod http://127.0.0.1:8473.
 
 - `PHOTOS_DIR` to katalog z archiwami ZIP. W kontenerze jest widoczny jako `/mnt/zdjecia` i zamontowany tylko do odczytu.
+  - Ścieżkę ze spacjami weź w cudzysłów: `PHOTOS_DIR="/media/ja/NOSNIK USB"`.
+  - Dla dysków USB wpisz `PHOTOS_DIR=/media/<użytkownik>`. Widać wtedy każdy podłączony dysk, również taki, który podłączysz po uruchomieniu kontenera.
+  - Program widzi tylko ten katalog z podfolderami. W Ustawieniach i w zakładce 1 możesz wpisać ścieżkę z komputera (np. `/media/ja/NOSNIK USB/google drive`), a program sam zamieni ją na ścieżkę w kontenerze.
 - `OUTPUT_DIR` to folder wyników, w kontenerze `/mnt/wyniki`. Utwórz go przed pierwszym startem, inaczej Docker założy go jako root.
 - `PUID`/`PGID` (wynik `id -u` i `id -g`) to właściciel plików tworzonych w folderze wyników.
 - Baza PostgreSQL 17 działa w osobnym kontenerze `db` z wolumenem `pgdata`. Token i podglądy leżą w wolumenie `appdata`.

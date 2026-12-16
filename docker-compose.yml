@@ -50,10 +50,21 @@ services:
       APP_BIND: ${APP_BIND:-127.0.0.1}
       APP_PORT: ${APP_PORT:-8473}
     volumes:
+      # Pełna składnia: ścieżki mogą mieć spacje (np. "/media/ja/NOSNIK USB"), a propagation: rslave
+      # sprawia, że dysk USB podłączony już po starcie kontenera też jest widoczny (bez restartu).
       # Katalog z archiwami ZIP – widoczny w zakładce 1 jako /mnt/zdjecia, tylko do odczytu.
-      - ${PHOTOS_DIR:?Ustaw PHOTOS_DIR w .env}:/mnt/zdjecia:ro
+      - type: bind
+        source: ${PHOTOS_DIR:?Ustaw PHOTOS_DIR w .env}
+        target: /mnt/zdjecia
+        read_only: true
+        bind:
+          propagation: rslave
       # Folder wyników: Oczekujace, Zdjecia, Kosz, Powtorzenia, Nieczytelne, Posortowane.
-      - ${OUTPUT_DIR:?Ustaw OUTPUT_DIR w .env}:/mnt/wyniki
+      - type: bind
+        source: ${OUTPUT_DIR:?Ustaw OUTPUT_DIR w .env}
+        target: /mnt/wyniki
+        bind:
+          propagation: rslave
       # Token API i podglądy zdjęć.
       - appdata:/data
     ports:

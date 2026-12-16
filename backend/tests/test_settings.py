@@ -185,3 +185,33 @@ def test_connection_check_faces(client):
         # bez api_key – używa zapisanego (tu pustego) tokenu
         saved = client.post("/api/settings/test", json=body).json()
         assert saved["ok"] is False
+
+
+def test_docker_host_paths_are_mapped(client, tmp_path, monkeypatch):
+    """W Dockerze ścieżka z komputera (PHOTOS_DIR/...) zamienia się na ścieżkę w kontenerze."""
+    from app import settings_registry as reg
+
+    mount_photos, mount_out = tmp_path / "mnt_zdjecia", tmp_path / "mnt_wyniki"
+    (mount_photos / "Telefon").mkdir(parents=True)
+    mount_out.mkdir()
+    monkeypatch.setattr(reg, "DOCKER_MOUNTS", (("PHOTOS_DIR", str(mount_photos)), ("OUTPUT_DIR", str(mount_out))))
+    monkeypatch.setenv("PHOTOS_DIR", "/home/ja/Zdjecia")
+    monkeypatch.setenv("OUTPUT_DIR", "/home/ja/Wyniki/")
+
+    r = client.put("/api/settings", json={"changes": {
+        "browse_roots": "/home/ja/Zdjecia/Telefon",
+        "output_dir": "/home/ja/Wyniki/2024",
+    }})
+    assert r.status_code == 200, r.text
+    f = {x["key"]: x for x in r.json()["fields"]}
+    assert f["browse_roots"]["value"] == [str((mount_photos / "Telefon").resolve())]
+    assert f["output_dir"]["value"] == str((mount_out / "2024").resolve())
+
+    # katalog spoza montowania – komunikat mówi, co zrobić
+    r = client.put("/api/settings", json={"changes": {"browse_roots": str(tmp_path), "output_dir": str(tmp_path)}})
+    errors = r.json()["detail"]["errors"]
+    assert "PHOTOS_DIR" in errors["browse_roots"] and "docker compose up -d" in errors["browse_roots"]
+    assert "OUTPUT_DIR" in errors["output_dir"]
+
+    # zakładka 1 też przyjmuje ścieżkę z komputera
+    assert client.get("/api/browse", params={"path": "/home/ja/Zdjecia/Telefon"}).json()["path"] == str((mount_photos / "Telefon").resolve())

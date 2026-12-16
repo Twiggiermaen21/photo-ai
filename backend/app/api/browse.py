@@ -11,6 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..config import Settings
+from ..settings_registry import docker_hint, to_container
 from ..models import Archive
 from ..schemas import BrowseEntry, BrowseOut, ImportCandidate
 from .deps import get_session, get_settings
@@ -22,12 +23,15 @@ MAX_DIRS = 2000
 
 
 def _resolve_allowed(raw: str, settings: Settings) -> Path:
-    path = Path(raw).expanduser()
+    path = Path(to_container(raw)).expanduser()  # w Dockerze: ścieżka z komputera -> /mnt/zdjecia/...
     if not path.is_absolute():
         raise HTTPException(422, "Ścieżka musi być absolutna")
     path = path.resolve()
     if not settings.is_allowed(path):
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Ta lokalizacja jest poza dozwolonymi katalogami (PHOTOAI_BROWSE_ROOTS)")
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            f"Ta lokalizacja jest poza dozwolonymi katalogami (Ustawienia → Katalogi z archiwami ZIP){docker_hint('PHOTOS_DIR')}",
+        )
     if not path.is_dir():
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Katalog nie istnieje")
     return path

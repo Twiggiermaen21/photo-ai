@@ -90,10 +90,11 @@ FIELDS: tuple[Field, ...] = (
     # --- Pliki i rozpakowanie ---
     Field("browse_roots", ("PHOTOAI_BROWSE_ROOTS", "PHOTOAI_IMPORT_DIRS"), "Katalogi z archiwami ZIP", "files", "paths",
           "Tylko w nich można wybierać ZIP-y w zakładce 1 (jeden katalog w wierszu). Puste = katalog domowy. "
-          "W Dockerze widoczny jest tylko zamontowany katalog /mnt/zdjecia."),
+          "W Dockerze program widzi tylko katalog PHOTOS_DIR z .env (z podfolderami); ścieżkę z komputera, "
+          "np. /home/ja/Zdjecia/Telefon, sam zamieni na /mnt/zdjecia/Telefon."),
     Field("output_dir", ("PHOTOAI_OUTPUT_DIR",), "Folder wyników", "files", "path",
           "Tu trafią Zdjecia, Kosz, Powtorzenia, Nieczytelne i Posortowane. Puste = folder PhotoAI obok każdego ZIP-a. "
-          "Dotyczy archiwów dodanych po zmianie. W Dockerze: /mnt/wyniki albo jego podfolder.", nullable=True),
+          "Dotyczy archiwów dodanych po zmianie. W Dockerze: folder OUTPUT_DIR z .env albo jego podfolder.", nullable=True),
     Field("helper_dir_name", ("PHOTOAI_HELPER_DIR_NAME",), "Nazwa folderu obok ZIP-ów", "files", "text",
           "Używana, gdy folder wyników jest pusty."),
     Field("phash_threshold", ("PHOTOAI_PHASH_THRESHOLD",), "Czułość wykrywania powtórzeń", "files", "int",
@@ -165,6 +166,54 @@ def to_ui(field: Field, value: Any) -> Any:
     return value
 
 
+# --- Docker: ścieżki z dysku komputera -> ścieżki w kontenerze -------------------------------
+# docker-compose montuje PHOTOS_DIR jako /mnt/zdjecia i OUTPUT_DIR jako /mnt/wyniki i przekazuje
+# obie zmienne do kontenera. Poza Dockerem tych zmiennych nie ma i ścieżki zostają bez zmian.
+DOCKER_MOUNTS = (("PHOTOS_DIR", "/mnt/zdjecia"), ("OUTPUT_DIR", "/mnt/wyniki"))
+
+
+def docker_mounts() -> list[tuple[str, str]]:
+    """Pary (katalog na komputerze, katalog w kontenerze) – tylko gdy program działa w Dockerze."""
+    result = []
+    for env, mount in DOCKER_MOUNTS:
+        host = (os.environ.get(env) or "").strip().rstrip("/")
+        if host and Path(mount).is_dir():
+            result.append((host, mount))
+    return result
+
+
+def to_container(text: str) -> str:
+    """/home/ja/Zdjecia/Telefon -> /mnt/zdjecia/Telefon, gdy /home/ja/Zdjecia to PHOTOS_DIR."""
+    clean = text.strip().rstrip("/") or text.strip()
+    for host, mount in sorted(docker_mounts(), key=lambda m: -len(m[0])):
+        if clean == host:
+            return mount
+        if clean.startswith(host + "/"):
+            return mount + clean[len(host):]
+    return text
+
+
+def inside_mounts(path: Path) -> bool:
+    """W Dockerze dozwolone są tylko zamontowane katalogi (reszta to wnętrze kontenera)."""
+    mounts = docker_mounts()
+    if not mounts:
+        return True
+    resolved = path.resolve()
+    return any(resolved == Path(m) or Path(m) in resolved.parents for _, m in mounts)
+
+
+def docker_hint(env: str) -> str:
+    mounts = dict(docker_mounts())
+    if not mounts:
+        return ""
+    mount = dict(DOCKER_MOUNTS)[env]
+    host = os.environ.get(env, "")
+    return (
+        f". Program działa w Dockerze i widzi tylko {host} (w kontenerze {mount}) z podfolderami. "
+        f"Inny katalog: zmień {env} w pliku .env i uruchom „docker compose up -d”."
+    )
+
+
 def parse(field: Field, raw: Any) -> Any:
     """Wartość z UI -> wartość dla Settings; ValueError z polskim komunikatem."""
     k = field.kind
@@ -194,11 +243,11 @@ def parse(field: Field, raw: Any) -> Any:
             item = str(item).strip()
             if not item:
                 continue
-            path = Path(item).expanduser()
+            path = Path(to_container(item)).expanduser()
             if not path.is_absolute():
                 raise ValueError(f"Ścieżka musi być pełna: {item}")
-            if not path.is_dir():
-                raise ValueError(f"Katalog nie istnieje: {item}")
+            if not path.is_dir() or not inside_mounts(path):
+                raise ValueError(f"Katalog nie istnieje: {item}{docker_hint('PHOTOS_DIR')}")
             paths.append(path.resolve())
         return tuple(paths)
     if k == "path":
@@ -207,9 +256,11 @@ def parse(field: Field, raw: Any) -> Any:
             if field.nullable:
                 return None
             raise ValueError("Pole nie może być puste")
-        path = Path(text).expanduser()
+        path = Path(to_container(text)).expanduser()
         if not path.is_absolute():
             raise ValueError("Ścieżka musi być pełna, np. /home/ja/Zdjecia/PhotoAI")
+        if not inside_mounts(path):
+            raise ValueError(f"Ten folder jest poza katalogami udostępnionymi programowi{docker_hint('OUTPUT_DIR')}")
         return path.resolve()
     text = str(raw if raw is not None else "").strip()
     if k == "secret":
