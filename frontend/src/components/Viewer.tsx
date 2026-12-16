@@ -61,8 +61,8 @@ function facts(p: Photo): string {
 
 function Picture({ photo, zoomed, onZoom, overlay }: { photo: Photo; zoomed: boolean; onZoom: (point: { x: number; y: number } | null) => void; overlay?: ReactNode }) {
   const url = useBestImage(photo.id);
-  if (url === null) return <p className="text-sheet/70">Tego pliku nie da się wyświetlić w przeglądarce.</p>;
-  if (!url) return <div className="h-[40vh] w-[50vw] max-w-full animate-pulse rounded-sm bg-white/5" />;
+  if (url === null) return <p className="text-ink/70">Tego pliku nie da się wyświetlić w przeglądarce.</p>;
+  if (!url) return <div className="h-[40vh] w-[50vw] max-w-full animate-pulse rounded-sm bg-field/5" />;
   return (
     <div className={`relative ${zoomed ? "" : "max-h-full max-w-full"}`}>
       <img
@@ -197,7 +197,7 @@ export function Viewer({ items, index, total, onIndex, onClose, onLoadMore, onDe
       role="dialog"
       aria-modal="true"
       aria-label={`Przeglądarka zdjęć: ${fileName(photo.path_in_archive)}`}
-      className="fixed inset-0 z-50 flex flex-col bg-[#14181a] text-sheet"
+      className="fixed inset-0 z-50 flex flex-col bg-[#0d0e0f] text-ink"
       onTouchStart={(e) => (touch.current = { x: e.touches[0].clientX, y: e.touches[0].clientY })}
       onTouchEnd={(e) => {
         const start = touch.current;
@@ -209,23 +209,23 @@ export function Viewer({ items, index, total, onIndex, onClose, onLoadMore, onDe
       }}
     >
       <header className="flex items-center gap-3 px-4 py-2.5 sm:px-6">
-        <p className="shrink-0 text-sm tabular-nums text-sheet/70">
+        <p className="shrink-0 text-sm tabular-nums text-ink/70">
           {num(index + 1)} z {num(total)}
         </p>
         <p className="min-w-0 flex-1 truncate text-sm font-semibold" title={photo.path_in_archive}>
           {fileName(photo.path_in_archive)}
         </p>
         {isDuplicate && (
-          <button type="button" onClick={toggleCompare} aria-pressed={comparing} className={`rounded-[4px] border px-3 py-1 text-sm ${comparing ? "border-sheet bg-sheet text-ink" : "border-sheet/30 hover:border-sheet/70"}`}>
+          <button type="button" onClick={toggleCompare} aria-pressed={comparing} className={`rounded-lg border px-3 py-1 text-sm ${comparing ? "border-ink bg-ink text-table-deep" : "border-ink/30 hover:border-ink/70"}`}>
             Porównaj z zachowanym
           </button>
         )}
         {onDetails && (
-          <button type="button" onClick={() => onDetails(photo.id)} className="rounded-[4px] border border-sheet/30 px-3 py-1 text-sm hover:border-sheet/70">
+          <button type="button" onClick={() => onDetails(photo.id)} className="rounded-lg border border-ink/30 px-3 py-1 text-sm hover:border-ink/70">
             Szczegóły
           </button>
         )}
-        <button ref={closeRef} type="button" onClick={onClose} className="rounded-[4px] border border-sheet/30 px-3 py-1 text-sm hover:border-sheet/70">
+        <button ref={closeRef} type="button" onClick={onClose} className="rounded-lg border border-ink/30 px-3 py-1 text-sm hover:border-ink/70">
           Zamknij
         </button>
       </header>
@@ -248,7 +248,7 @@ export function Viewer({ items, index, total, onIndex, onClose, onLoadMore, onDe
                   </div>
                   <figcaption className="text-center text-sm">
                     <span className={`font-semibold ${tone}`}>{label}</span>
-                    <span className="block text-sheet/70">{[resolution(p), bytes(p.file_size), p.taken_at ? "z datą" : "bez daty"].filter(Boolean).join(", ")}</span>
+                    <span className="block text-ink/70">{[resolution(p), bytes(p.file_size), p.taken_at ? "z datą" : "bez daty"].filter(Boolean).join(", ")}</span>
                   </figcaption>
                 </figure>
               ))}
@@ -270,7 +270,7 @@ export function Viewer({ items, index, total, onIndex, onClose, onLoadMore, onDe
               aria-label="Poprzednie zdjęcie"
               disabled={index === 0}
               onClick={() => go(-1)}
-              className="absolute inset-y-0 left-0 hidden w-14 items-center justify-center text-4xl text-sheet/60 hover:bg-white/5 hover:text-sheet disabled:invisible sm:flex"
+              className="absolute inset-y-0 left-0 hidden w-14 items-center justify-center text-4xl text-ink/60 hover:bg-field/5 hover:text-ink disabled:invisible sm:flex"
             >
               ‹
             </button>
@@ -279,7 +279,7 @@ export function Viewer({ items, index, total, onIndex, onClose, onLoadMore, onDe
               aria-label="Następne zdjęcie"
               disabled={index >= items.length - 1}
               onClick={() => go(1)}
-              className="absolute inset-y-0 right-0 hidden w-14 items-center justify-center text-4xl text-sheet/60 hover:bg-white/5 hover:text-sheet disabled:invisible sm:flex"
+              className="absolute inset-y-0 right-0 hidden w-14 items-center justify-center text-4xl text-ink/60 hover:bg-field/5 hover:text-ink disabled:invisible sm:flex"
             >
               ›
             </button>
@@ -290,25 +290,25 @@ export function Viewer({ items, index, total, onIndex, onClose, onLoadMore, onDe
       <footer className="flex flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3 sm:px-6">
         <div className="min-w-0 flex-1 text-sm">
           {why && <p className="font-semibold">{why}</p>}
-          <p className="truncate text-sheet/70">{facts(photo)}</p>
+          <p className="truncate text-ink/70">{facts(photo)}</p>
         </div>
         {review ? (
           <div className="flex flex-wrap items-center gap-2">
-            <span className="mr-2 text-sm tabular-nums text-sheet/70">do usunięcia: {num(review.selected.size)}</span>
-            <button type="button" disabled={busy} onClick={keep} className="rounded-[4px] border border-[#9fd6b8]/60 px-3.5 py-1.5 text-sm font-semibold text-[#9fd6b8] hover:bg-[#9fd6b8]/10 disabled:opacity-40">
+            <span className="mr-2 text-sm tabular-nums text-ink/70">do usunięcia: {num(review.selected.size)}</span>
+            <button type="button" disabled={busy} onClick={keep} className="rounded-lg border border-[#9fd6b8]/60 px-3.5 py-1.5 text-sm font-semibold text-[#9fd6b8] hover:bg-[#9fd6b8]/10 disabled:opacity-40">
               Zachowaj <kbd className="ml-1 text-xs opacity-60">Z</kbd>
             </button>
             <button
               type="button"
               aria-pressed={selected}
               onClick={() => review.toggle(photo)}
-              className={`rounded-[4px] border px-3.5 py-1.5 text-sm font-semibold ${selected ? "border-marker bg-marker text-white" : "border-[#ff8a96]/60 text-[#ff8a96] hover:bg-marker/20"}`}
+              className={`rounded-lg border px-3.5 py-1.5 text-sm font-semibold ${selected ? "border-marker-strong bg-marker-strong text-white" : "border-[#ff8a96]/60 text-[#ff8a96] hover:bg-marker/20"}`}
             >
               {selected ? "Zaznaczone do usunięcia" : "Do usunięcia"} <kbd className="ml-1 text-xs opacity-60">X</kbd>
             </button>
           </div>
         ) : null}
-        <p className="hidden w-full text-xs text-sheet/50 lg:block">
+        <p className="hidden w-full text-xs text-ink/50 lg:block">
           ← → kolejne zdjęcie, kliknięcie powiększa{review ? ", Z zachowuje, X zaznacza do usunięcia" : ""}
           {isDuplicate ? ", C porównuje" : ""}
           {onDetails ? ", I szczegóły" : ""}, Esc zamyka.{review ? " Zaznaczone usuwasz po zamknięciu przyciskiem „Zatwierdź i usuń zaznaczone trwale”." : ""}

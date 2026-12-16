@@ -97,8 +97,8 @@ export function LocationPicker({ onQueued, outputFromEnv }: { onQueued: () => vo
                   disabled={!p.available}
                   onClick={() => open(p.path)}
                   aria-current={active ? "location" : undefined}
-                  className={`flex w-full items-center gap-3 rounded-[4px] border px-3 py-2 text-left text-sm transition-colors disabled:cursor-not-allowed ${
-                    active ? "border-ink bg-white" : "border-line bg-white/60 hover:border-ink/50 hover:bg-white"
+                  className={`flex w-full items-center gap-3 rounded-lg border px-3 py-2 text-left text-sm transition-colors disabled:cursor-not-allowed ${
+                    active ? "border-ink bg-field" : "border-line bg-field/60 hover:border-ink/50 hover:bg-field"
                   }`}
                 >
                   <svg aria-hidden="true" viewBox="0 0 20 16" className={`h-3.5 w-4 shrink-0 ${p.available ? "fill-ink" : "fill-line"}`}>
@@ -131,7 +131,7 @@ export function LocationPicker({ onQueued, outputFromEnv }: { onQueued: () => vo
       {error && <div className="mt-3"><Notice tone="error">{error}</Notice></div>}
 
       {data?.path && data.dirs.length > 0 && (
-        <ul className="mt-3 max-h-56 overflow-y-auto rounded-[4px] border border-line bg-white" aria-label="Podkatalogi">
+        <ul className="mt-3 max-h-56 overflow-y-auto rounded-lg border border-line bg-field" aria-label="Podkatalogi">
           {data.dirs.map((d) => (
             <li key={d.path}>
               <button
@@ -162,7 +162,7 @@ export function LocationPicker({ onQueued, outputFromEnv }: { onQueued: () => vo
           </div>
 
           {data.zips.length > 0 && (
-            <div className="mt-2 rounded-[4px] border border-line bg-white">
+            <div className="mt-2 rounded-lg border border-line bg-field">
               <label className="flex items-center gap-3 border-b border-line px-3 py-2 text-sm font-semibold">
                 <input
                   type="checkbox"

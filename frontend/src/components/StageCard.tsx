@@ -27,7 +27,7 @@ export function StageCard({ title, stage, paused, queueLabel, progress, details 
   const state = stageState(stage, paused);
   const tone = state.tone === "warn" ? "font-semibold text-marker" : state.tone === "ok" ? "text-ink" : "text-ink-soft";
   return (
-    <section className="rounded-md border border-line bg-sheet p-4" aria-label={title}>
+    <section className="rounded-xl border border-line bg-sheet p-4" aria-label={title}>
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <h2 className="font-bold font-stretch-[105%]">{title}</h2>
         <p className="text-sm tabular-nums text-ink-soft">

@@ -41,7 +41,7 @@ function SourceTag({ field, pendingReset }: { field: SettingField; pendingReset:
   const source = pendingReset ? field.fallback_source : field.source;
   return (
     <span
-      className={`inline-block rounded-[3px] px-1.5 py-px text-[0.7rem] font-semibold whitespace-nowrap ${
+      className={`inline-block rounded-md px-1.5 py-px text-[0.7rem] font-semibold whitespace-nowrap ${
         source === "app" ? "bg-ink text-sheet" : source === "env" ? "border border-ink/30 text-ink" : "text-ink-soft"
       }`}
     >
@@ -62,7 +62,7 @@ function Switch({ id, checked, onChange }: { id: string; checked: boolean; onCha
     >
       <span className={`relative h-6 w-11 rounded-full border transition-colors ${checked ? "border-ok bg-ok" : "border-line bg-table-deep"}`}>
         <span
-          className={`absolute top-0.5 left-0.5 h-[1.125rem] w-[1.125rem] rounded-full bg-white shadow transition-transform motion-reduce:transition-none ${
+          className={`absolute top-0.5 left-0.5 h-[1.125rem] w-[1.125rem] rounded-full bg-field shadow transition-transform motion-reduce:transition-none ${
             checked ? "translate-x-5" : ""
           }`}
         />
@@ -72,7 +72,7 @@ function Switch({ id, checked, onChange }: { id: string; checked: boolean; onCha
   );
 }
 
-const inputClass = "w-full min-w-0 rounded-[4px] border bg-white px-2.5 py-1.5 text-sm disabled:opacity-50";
+const inputClass = "w-full min-w-0 rounded-lg border bg-field px-2.5 py-1.5 text-sm disabled:opacity-50";
 
 function FieldInput({
   field,
@@ -156,7 +156,7 @@ function ConnectionCheck({ target, run }: { target: AITarget; run: () => Promise
   };
   const r = state.result;
   return (
-    <div className="mb-5 flex flex-wrap items-start gap-x-4 gap-y-2 rounded-[4px] bg-table/70 px-3 py-2.5">
+    <div className="mb-5 flex flex-wrap items-start gap-x-4 gap-y-2 rounded-lg bg-table/70 px-3 py-2.5">
       <Button onClick={check} disabled={state.busy} className="shrink-0">
         {state.busy ? "Sprawdzam…" : "Sprawdź połączenie"}
       </Button>
@@ -321,7 +321,7 @@ export function Settings({ onSaved }: { onSaved: () => void }) {
                   e.preventDefault();
                   document.getElementById(`group-${g.id}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
                 }}
-                className="flex items-center justify-between rounded-[3px] px-2 py-1.5 text-sm text-ink-soft hover:bg-sheet hover:text-ink"
+                className="flex items-center justify-between rounded-md px-2 py-1.5 text-sm text-ink-soft hover:bg-sheet hover:text-ink"
               >
                 {g.label}
                 {pending && <span className="h-2 w-2 rounded-full bg-marker" aria-label="niezapisane zmiany" />}

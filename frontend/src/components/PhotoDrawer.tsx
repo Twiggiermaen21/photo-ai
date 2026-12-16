@@ -74,12 +74,12 @@ export function PhotoDrawer({ photoId, archives, onNavigate, onClose }: Props) {
   const inReview = photo && (photo.status === "DUPLICATE" || photo.status === "TRASH_CANDIDATE");
 
   return (
-    <div className="fixed inset-0 z-[55] flex justify-end bg-ink/30" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="fixed inset-0 z-[55] flex justify-end bg-black/55" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <aside
         role="dialog"
         aria-modal="true"
         aria-labelledby="drawer-title"
-        className="flex h-full w-full max-w-2xl flex-col overflow-y-auto bg-sheet shadow-[-20px_0_60px_-30px_rgb(31_36_39/0.6)]"
+        className="flex h-full w-full max-w-2xl flex-col overflow-y-auto bg-sheet shadow-[-20px_0_60px_-30px_rgb(0_0_0/0.6)]"
       >
         <header className="sticky top-0 z-10 flex items-center justify-between gap-4 border-b border-line bg-sheet px-6 py-3">
           <h2 id="drawer-title" className="truncate text-lg font-bold font-stretch-[108%]">
@@ -92,13 +92,13 @@ export function PhotoDrawer({ photoId, archives, onNavigate, onClose }: Props) {
 
         <div className="bg-table px-6 py-6">
           {preview ? (
-            <div className="relative mx-auto w-fit bg-white p-2 shadow-sm">
+            <div className="relative mx-auto w-fit bg-field p-2 shadow-sm">
               <img src={preview} alt={photo ? fileName(photo.path_in_archive) : ""} className="block max-h-[60vh] w-auto" />
               <div className="absolute inset-2">
                 {photo?.faces.map((f) => (
                   <div
                     key={f.id}
-                    className="absolute border-2 border-white/90 shadow-[0_0_0_1px_rgb(31_36_39/0.5)]"
+                    className="absolute border-2 border-ink/90 shadow-[0_0_0_1px_rgb(0_0_0/0.5)]"
                     style={{ left: `${f.x1 * 100}%`, top: `${f.y1 * 100}%`, width: `${(f.x2 - f.x1) * 100}%`, height: `${(f.y2 - f.y1) * 100}%` }}
                     title={f.person_id ? `Osoba ${f.person_id}` : "Twarz bez przypisanej osoby"}
                   >

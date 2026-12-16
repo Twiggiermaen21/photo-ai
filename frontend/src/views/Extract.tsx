@@ -54,7 +54,7 @@ export function Extract({ stats, pipeline, archives, refreshArchives }: Props) {
 
         <QueueList archives={archives} onChanged={refreshArchives} />
 
-        <section className="rounded-md border border-line bg-sheet p-4" aria-labelledby="folders-title">
+        <section className="rounded-xl border border-line bg-sheet p-4" aria-labelledby="folders-title">
           <h2 id="folders-title" className="font-bold font-stretch-[105%]">
             Folder wyników
           </h2>

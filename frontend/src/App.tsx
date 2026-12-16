@@ -73,7 +73,7 @@ function Workspace({ onLogout }: { onLogout: () => void }) {
 
   return (
     <div className="min-h-dvh">
-      <header className="border-b border-line bg-table-deep/60">
+      <header className="border-b border-line bg-table-deep">
         <div className="mx-auto max-w-[96rem] px-4 pt-5 sm:px-6">
           <div className="flex flex-wrap items-center gap-x-8 gap-y-4">
             <p className="font-marker text-3xl leading-none text-marker" aria-label="PhotoAI">
@@ -106,15 +106,17 @@ function Workspace({ onLogout }: { onLogout: () => void }) {
                     navigate(t);
                   }}
                   aria-current={active ? "page" : undefined}
-                  className={`group flex shrink-0 items-start gap-2 rounded-t-md border px-3 pt-2.5 pb-3 transition-colors sm:gap-3 sm:px-4 ${
+                  className={`group relative flex shrink-0 items-start gap-2 rounded-t-lg px-3 pt-2.5 pb-3.5 transition-colors sm:gap-3 sm:px-4 ${
                     info.n === undefined ? "ml-auto" : ""
-                  } ${
-                    active ? "border-line border-b-table bg-table" : "border-transparent text-ink-soft hover:bg-table/60 hover:text-ink"
-                  }`}
+                  } ${active ? "text-ink" : "text-ink-soft hover:bg-sheet/60 hover:text-ink"}`}
                 >
                   {info.n !== undefined && (
                     <span className={`text-2xl leading-none font-bold tabular-nums font-stretch-[80%] ${active ? "text-marker" : ""}`}>{info.n}</span>
                   )}
+                  <span
+                    aria-hidden="true"
+                    className={`absolute inset-x-3 bottom-0 h-[3px] rounded-t-full transition-colors sm:inset-x-4 ${active ? "bg-marker" : "bg-transparent"}`}
+                  />
                   <span className="flex flex-col">
                     <span className={`font-bold font-stretch-[106%] ${active ? "text-ink" : ""}`}>{info.title}</span>
                     <span className="hidden text-xs sm:block">{info.sub}</span>

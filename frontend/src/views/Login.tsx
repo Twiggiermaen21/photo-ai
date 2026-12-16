@@ -48,7 +48,7 @@ export function Login({ onDone }: { onDone: () => void }) {
           autoFocus
           value={value}
           onChange={(e) => setValue(e.target.value)}
-          className="w-full rounded-[4px] border border-line bg-white px-3 py-2"
+          className="w-full rounded-lg border border-line bg-field px-3 py-2"
         />
         {error && <Notice tone="error">{error}</Notice>}
         <Button type="submit" variant="primary" disabled={busy || !value.trim()}>

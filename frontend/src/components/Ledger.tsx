@@ -14,7 +14,7 @@ export function Ledger({ stats }: { stats: Stats }) {
   ];
   const total = Math.max(1, stats.photos_total);
   const counters = [
-    { label: "Wszystkie", value: stats.photos_total, swatch: "border border-ink/50 bg-white" },
+    { label: "Wszystkie", value: stats.photos_total, swatch: "border border-ink/50 bg-field" },
     { label: "Czyste zdjęcia", value: clean, swatch: "bg-ink" },
     { label: "Śmieci", value: s.TRASH_CANDIDATE, swatch: "bg-marker" },
     { label: "Duplikaty", value: s.DUPLICATE, swatch: "hatch-marker" },
@@ -25,14 +25,14 @@ export function Ledger({ stats }: { stats: Stats }) {
         {counters.map((c) => (
           <div key={c.label} className="flex items-baseline gap-2">
             <dt className="order-2 flex items-center gap-1.5 text-sm text-ink-soft">
-              <span className={`inline-block h-2.5 w-2.5 rounded-[2px] ${c.swatch}`} aria-hidden="true" />
+              <span className={`inline-block h-2.5 w-2.5 rounded ${c.swatch}`} aria-hidden="true" />
               {c.label}
             </dt>
             <dd className="order-1 text-2xl font-bold tabular-nums font-stretch-[88%]">{num(c.value)}</dd>
           </div>
         ))}
       </dl>
-      <div className="mt-2 flex h-2 w-full overflow-hidden rounded-[2px] bg-table-deep" aria-hidden="true">
+      <div className="mt-2 flex h-2 w-full overflow-hidden rounded bg-table-deep" aria-hidden="true">
         {parts.map((p) => (p.value ? <div key={p.key} className={p.bar} style={{ width: `${(p.value / total) * 100}%` }} title={`${p.label}: ${num(p.value)}`} /> : null))}
       </div>
     </div>

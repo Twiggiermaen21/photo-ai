@@ -4,20 +4,24 @@
 @import "@fontsource/caveat-brush/latin-ext-400.css";
 
 /*
-  Stół podświetlany i stykówka.
-  Chłodna szarość stołu, białe odbitki, grafit jako tekst. Jedyny mocny kolor to
-  czerwona kredka fotografa: kółko = zostaje, krzyżyk = do usunięcia.
+  Ciemnia.
+  Neutralny grafit (bez zabarwienia, żeby kolory zdjęć wyglądały prawdziwie), jasny tekst
+  w kolorze papieru. Jedyny mocny kolor to czerwony ołówek fotografa: krzyżyk = do usunięcia;
+  zieleń = zostaje. Nazwy zmiennych zostają po „stole podświetlanym”: table = tło,
+  sheet = karta, field = pole/lista, ink = tekst.
 */
 @theme {
-  --color-table: #e6eaea;
-  --color-table-deep: #d6dcdd;
-  --color-sheet: #f7f8f7;
-  --color-ink: #1f2427;
-  --color-ink-soft: #5b6469;
-  --color-line: #c5cdcf;
-  --color-marker: #c4162a;
-  --color-marker-wash: #f5dadd;
-  --color-ok: #2f6b4f;
+  --color-table: #17191b;
+  --color-table-deep: #111214;
+  --color-sheet: #1f2225;
+  --color-field: #272a2e;
+  --color-ink: #ecebe6;
+  --color-ink-soft: #9ca2a8;
+  --color-line: #33373c;
+  --color-marker: #f05a60;
+  --color-marker-wash: #3a2124;
+  --color-marker-strong: #d13a41; /* tło czerwonych przycisków – biały tekst ma tu kontrast 4.6:1 */
+  --color-ok: #5cc08f;
 
   --font-sans: "Archivo Variable", "Segoe UI", system-ui, sans-serif;
   --font-marker: "Caveat Brush", "Comic Sans MS", cursive;
@@ -25,6 +29,7 @@
 
 @layer base {
   html {
+    color-scheme: dark;
     background: var(--color-table);
     color: var(--color-ink);
     font-family: var(--font-sans);
@@ -42,20 +47,40 @@
   ::selection {
     background: var(--color-marker-wash);
   }
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--color-line);
+    border: 2px solid transparent;
+    border-radius: 999px;
+    background-clip: padding-box;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
 }
 
 @layer components {
-  /* Odbitka: białe passe-partout wokół miniatury, proporcje zdjęcia znane z metadanych. */
+  /* Odbitka: cienka ciemna ramka wokół miniatury, proporcje zdjęcia znane z metadanych. */
   .print {
     position: relative;
     display: block;
     max-width: 100%;
     max-height: 100%;
-    padding: 6px;
-    background: #fff;
-    border: 1px solid rgb(31 36 39 / 0.14);
-    border-radius: 2px;
+    padding: 4px;
+    background: var(--color-field);
+    border: 1px solid var(--color-line);
+    border-radius: 8px;
     cursor: pointer;
+    transition: border-color 120ms;
+  }
+  .print:hover {
+    border-color: rgb(236 235 230 / 0.35);
+  }
+  .print img {
+    border-radius: 5px;
   }
   .print--landscape {
     width: 100%;
@@ -74,6 +99,7 @@
   }
   .print[aria-pressed="true"] {
     border-color: var(--color-marker);
+    box-shadow: 0 0 0 1px var(--color-marker);
   }
 
   /* Ślady kredki */

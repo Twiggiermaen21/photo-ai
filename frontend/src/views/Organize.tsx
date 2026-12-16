@@ -16,7 +16,7 @@ function FaceThumb({ id }: { id: number }) {
   const { ref, inView } = useInView<HTMLSpanElement>();
   const url = useThumb(id, 320, inView);
   return (
-    <span ref={ref} className="block aspect-square overflow-hidden rounded-[2px] bg-table">
+    <span ref={ref} className="block aspect-square overflow-hidden rounded bg-table">
       {url && <img src={url} alt="" className="h-full w-full object-cover" draggable={false} />}
     </span>
   );
@@ -60,7 +60,7 @@ function PersonCard({ person, active, onSelect, onRenamed }: { person: Person; a
             onChange={(e) => setName(e.target.value)}
             placeholder="Imię"
             maxLength={80}
-            className="min-w-0 flex-1 rounded-[3px] border border-line bg-white px-2 py-1 text-sm"
+            className="min-w-0 flex-1 rounded-md border border-line bg-field px-2 py-1 text-sm"
             onKeyDown={(e) => e.key === "Escape" && setEditing(false)}
           />
           <Button type="submit" variant="primary" className="px-2.5 py-1">
